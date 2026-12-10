@@ -56,6 +56,39 @@ def _recent_relations_block(id: int) -> str:
     return f"\n{header}\n{_relation_lines(rels)}"
 
 
+def _change_note(result: dict, data_changed: bool = True) -> str:
+    """Tail of a write reply, so a destructive edit is visible and easy to undo."""
+    saved = result.get("saved_revision")
+    if saved is None:
+        return ""
+    sizes = (
+        f"data: {result['data_before']} → {result['data_after']} chars, "
+        if data_changed
+        else ""
+    )
+    return f"; {sizes}previous saved as revision {saved}"
+
+
+def _restore(id: int | None, revision: int, fields: tuple) -> str:
+    if id is None or any(f is not None for f in fields):
+        raise ValueError("restore_revision takes only id, no other fields")
+    result = queries.restore_entry(id, revision)
+    note = _change_note(result) or " — same content, nothing changed"
+    return f"Restored revision {revision} into: {result['ns']}/{result['key']} (id={id}){note}"
+
+
+def _create(*fields) -> str:
+    result = queries.create_entry(*fields)
+    return f"Created: {result['ns']}/{result['key']} (id={result['id']})"
+
+
+def _update(id: int, *fields) -> str:
+    result = queries.update_entry(id, *fields)
+    changed = ", ".join(result["changed"])
+    note = _change_note(result, "data" in result["changed"])
+    return f"Updated: {result['ns']}/{result['key']} (id={result['id']}) — fields: {changed}{note}"
+
+
 @mcp.tool()
 def save(
     id: int | None = None,
@@ -65,6 +98,7 @@ def save(
     description: str | None = None,
     tags: list[str] | None = None,
     data: str | None = None,
+    restore_revision: int | None = None,
 ) -> str:
     """Create or update a KB entry. Two modes:
     UPDATE — pass id plus only the fields you want to change. Omitted fields keep their current
@@ -72,23 +106,26 @@ def save(
     but not cleared. Errors if no entry has that id.
     CREATE — omit id and pass ns, key, and title (all three required). Errors if ns+key is taken;
     the error reports the existing id so you can re-issue it as an update.
+    To undo edits, pass only id and restore_revision=N (don't retype old content).
     ns = namespace like 'project/subsystem', key = unique slug within ns.
     title: short label. description: search-hint field — write the keywords/synonyms a user
     would actually query here, not just a prose summary. tags: 3-5 keywords. data: large payload,
     retrieved via get(). FTS-indexed fields are title, description, tags, and data."""
+    fields = (ns, key, title, description, tags, data)
     try:
-        if id is None:
-            result = queries.create_entry(ns, key, title, description, tags, data)
-            return f"Created: {result['ns']}/{result['key']} (id={result['id']})"
-        result = queries.update_entry(id, ns, key, title, description, tags, data)
-        changed = ", ".join(result["changed"])
-        return f"Updated: {result['ns']}/{result['key']} (id={result['id']}) — fields: {changed}"
-    except ValueError as e:
+        if restore_revision is not None:
+            reply = _restore(id, restore_revision, fields)
+        elif id is None:
+            reply = _create(*fields)
+        else:
+            reply = _update(id, *fields)
+    except (ValueError, queries.RevisionNotFound) as e:
         return f"Error: {e}"
     except queries.EntryNotFound as e:
         return f"Not found: id={e.id}"
     except queries.EntryClash as e:
         return f"Error: {e.ns}/{e.key} already exists (id={e.id}) — pass id={e.id} to update it"
+    return reply
 
 
 @mcp.tool()
@@ -234,7 +271,7 @@ def replace(id: int, old_string: str, new_string: str, replace_all: bool = False
         return f"Not found: id={e.id}"
     except ValueError as e:
         return f"Error: {e}"
-    return f"Replaced in: {result['ns']}/{result['key']} (id={result['id']})"
+    return f"Replaced in: {result['ns']}/{result['key']} (id={result['id']}){_change_note(result)}"
 
 
 @mcp.tool()

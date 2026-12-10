@@ -70,6 +70,37 @@ def create_entry(ns, key, title, description, tags, data) -> dict:
     return {"id": id_, "ns": ns, "key": key}
 
 
+def _lock(conn) -> None:
+    """Take the write lock before reading, so what we report matches what we overwrite."""
+    conn.execute("BEGIN IMMEDIATE")
+
+
+def _revision_span(conn, id: int) -> tuple[int, int]:
+    """(oldest, current) revision numbers of an entry."""
+    span = conn.execute(
+        "SELECT MIN(revision) AS oldest, MAX(revision) AS newest "
+        "FROM entry_revisions WHERE entry_id = ?",
+        (id,),
+    ).fetchone()
+    current = (span["newest"] or 0) + 1
+    return span["oldest"] or current, current
+
+
+def _write(conn, id: int, sql: str, params: list) -> dict:
+    """Run an UPDATE of one entry and report its effect: data size before and after, and
+    the revision the previous state was saved as (None if the content didn't change)."""
+    size_sql = "SELECT COALESCE(LENGTH(data), 0) FROM entries WHERE id = ?"
+    size_before = conn.execute(size_sql, (id,)).fetchone()[0]
+    _, before = _revision_span(conn, id)
+    conn.execute(sql, params)
+    _, after = _revision_span(conn, id)
+    return {
+        "data_before": size_before,
+        "data_after": conn.execute(size_sql, (id,)).fetchone()[0],
+        "saved_revision": before if after != before else None,
+    }
+
+
 def _update_sets(ns, key, title, description, tags, data) -> tuple[list[str], list]:
     """Column assignments for the fields that were actually passed.
 
@@ -95,13 +126,14 @@ def _update_sets(ns, key, title, description, tags, data) -> tuple[list[str], li
 def update_entry(id, ns, key, title, description, tags, data) -> dict:
     """Patch-update an entry. Raises ValueError for invalid input, EntryNotFound if id
     doesn't exist, EntryClash if renaming (ns, key) collides with another entry.
-    Returns {'id', 'ns', 'key', 'changed': [col, ...]}."""
+    Returns {'id', 'ns', 'key', 'changed': [col, ...]} plus the keys from _write()."""
     if "" in (ns, key, title):
         raise ValueError("ns, key, and title cannot be cleared")
     sets, params = _update_sets(ns, key, title, description, tags, data)
     if not sets:
         raise ValueError("nothing to update — pass at least one field alongside id")
     with get_conn() as conn:
+        _lock(conn)
         row = conn.execute(
             "SELECT id, ns, key FROM entries WHERE id = ?", (id,)
         ).fetchone()
@@ -117,9 +149,38 @@ def update_entry(id, ns, key, title, description, tags, data) -> dict:
         # caller-supplied value is bound as a parameter. updated_at is set by the
         # entries_au trigger, not here.
         sql = f"UPDATE entries SET {', '.join(sets)} WHERE id = ?"
-        conn.execute(sql, [*params, id])
+        effect = _write(conn, id, sql, [*params, id])
     changed = [s.split(" = ")[0] for s in sets]
-    return {"id": id, "ns": new_ns, "key": new_key, "changed": changed}
+    return {"id": id, "ns": new_ns, "key": new_key, "changed": changed, **effect}
+
+
+def restore_entry(id: int, revision: int) -> dict:
+    """Copy title, description, tags and data of an earlier revision back into the entry.
+    ns/key are left alone: they are its current address, and the old one may be taken.
+    Raises EntryNotFound, RevisionNotFound, or ValueError if `revision` is the current one.
+    Returns {'id', 'ns', 'key'} plus the keys from _write()."""
+    with get_conn() as conn:
+        _lock(conn)
+        row = conn.execute("SELECT ns, key FROM entries WHERE id = ?", (id,)).fetchone()
+        if not row:
+            raise EntryNotFound(id)
+        oldest, current = _revision_span(conn, id)
+        if revision == current:
+            raise ValueError(f"revision {revision} is already the current one")
+        old = conn.execute(
+            "SELECT title, description, tags, data FROM entry_revisions "
+            "WHERE entry_id = ? AND revision = ?",
+            (id, revision),
+        ).fetchone()
+        if not old:
+            raise RevisionNotFound(revision, oldest, current)
+        effect = _write(
+            conn,
+            id,
+            "UPDATE entries SET title = ?, description = ?, tags = ?, data = ? WHERE id = ?",
+            [old["title"], old["description"], old["tags"], old["data"], id],
+        )
+    return {"id": id, "ns": row["ns"], "key": row["key"], **effect}
 
 
 def get_entry(id: int, revision: int | None = None) -> dict | None:
@@ -134,13 +195,7 @@ def get_entry(id: int, revision: int | None = None) -> dict | None:
         ).fetchone()
         if not row:
             return None
-        span = conn.execute(
-            "SELECT MIN(revision) AS oldest, MAX(revision) AS newest "
-            "FROM entry_revisions WHERE entry_id = ?",
-            (id,),
-        ).fetchone()
-        current = (span["newest"] or 0) + 1
-        oldest = span["oldest"] or current
+        oldest, current = _revision_span(conn, id)
         entry = dict(row)
         if revision is not None and revision != current:
             old = conn.execute(
@@ -291,10 +346,11 @@ def replace_entry(id: int, old_string: str, new_string: str, replace_all: bool =
     """Targeted substring replacement within an entry's `data` field.
     Raises EntryNotFound if id doesn't exist. Raises ValueError if old_string is empty,
     not found in data, or matches more than once and replace_all is False.
-    Returns {'id', 'ns', 'key'}."""
+    Returns {'id', 'ns', 'key'} plus the keys from _write()."""
     if not old_string:
         raise ValueError("old_string must not be empty")
     with get_conn() as conn:
+        _lock(conn)
         row = conn.execute(
             "SELECT id, ns, key, data FROM entries WHERE id = ?", (id,)
         ).fetchone()
@@ -310,8 +366,8 @@ def replace_entry(id: int, old_string: str, new_string: str, replace_all: bool =
                 "or include more surrounding context to match a single occurrence"
             )
         new_data = data.replace(old_string, new_string, -1 if replace_all else 1)
-        conn.execute("UPDATE entries SET data = ? WHERE id = ?", (new_data, id))
-    return {"id": id, "ns": row["ns"], "key": row["key"]}
+        effect = _write(conn, id, "UPDATE entries SET data = ? WHERE id = ?", [new_data, id])
+    return {"id": id, "ns": row["ns"], "key": row["key"], **effect}
 
 
 def delete_entry(id: int) -> bool:

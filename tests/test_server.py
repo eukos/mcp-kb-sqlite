@@ -407,3 +407,79 @@ def test_get_reports_oldest_kept_revision_after_pruning(edited_entry):
         save(id=1, data=f"edit {i}")
     assert "revision: 103 (oldest: 3)" in get(1)
     assert get(1, revision=2).startswith("Error: revision 2 not found, available: 3-")
+
+
+# ---------- restore and write replies (real db) ----------
+
+def test_save_reports_size_change_and_saved_revision(edited_entry):
+    assert save(id=1, data="abc") == (
+        "Updated: proj/a (id=1) — fields: data; data: 0 → 3 chars, previous saved as revision 3"
+    )
+
+
+def test_save_without_data_change_omits_sizes(edited_entry):
+    assert save(id=1, title="Another").endswith("fields: title; previous saved as revision 3")
+
+
+def test_save_that_changes_nothing_saves_no_revision(edited_entry):
+    assert save(id=1, title="New title").endswith("fields: title")
+
+
+def test_replace_reports_size_change_and_saved_revision(edited_entry):
+    save(id=1, data="hello")
+    assert replace(1, "hello", "hi").endswith(
+        "; data: 5 → 2 chars, previous saved as revision 4"
+    )
+
+
+def test_restore_brings_back_content_exactly(edited_entry):
+    result = save(id=1, restore_revision=1)
+    assert result == (
+        "Restored revision 1 into: proj/a (id=1); data: 0 → 8 chars, "
+        "previous saved as revision 3"
+    )
+    current = get(1, include_data=True)
+    assert "revision: 4" in current
+    assert "Old title" in current
+    assert current.endswith("--- data ---\noriginal")
+
+
+def test_restore_can_be_undone(edited_entry):
+    save(id=1, restore_revision=1)
+    save(id=1, restore_revision=3)
+    current = get(1)
+    assert "New title" in current
+    assert "data: 0 chars" in current
+
+
+def test_restore_keeps_current_ns_and_key(edited_entry):
+    save(id=1, ns="moved", key="elsewhere")
+    save(id=1, restore_revision=1)
+    assert "moved/elsewhere" in get(1)
+
+
+def test_restore_of_identical_content_changes_nothing(edited_entry):
+    save(id=1, ns="moved")
+    assert save(id=1, restore_revision=3).endswith("same content, nothing changed")
+
+
+def test_restore_current_revision_is_an_error(edited_entry):
+    assert save(id=1, restore_revision=3) == "Error: revision 3 is already the current one"
+
+
+def test_restore_unknown_revision_is_an_error(edited_entry):
+    assert save(id=1, restore_revision=9) == "Error: revision 9 not found, available: 1-3"
+
+
+def test_restore_missing_entry(edited_entry):
+    assert save(id=999, restore_revision=1) == "Not found: id=999"
+
+
+@pytest.mark.parametrize("extra", [{"data": "x"}, {"title": "x"}, {"ns": "x"}, {"tags": []}])
+def test_restore_rejects_other_fields(edited_entry, extra):
+    assert save(id=1, restore_revision=1, **extra).startswith("Error: restore_revision")
+    assert "revision: 3" in get(1)
+
+
+def test_restore_requires_id(edited_entry):
+    assert save(restore_revision=1).startswith("Error: restore_revision")
