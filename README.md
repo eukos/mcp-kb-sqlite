@@ -98,7 +98,7 @@ the SKILL.md text and appends whatever you typed after the command.
 | `list_namespaces()`                                        | Namespaces with entry counts and last-updated date                                                                                                                                                              |
 | `relate(from_id, to_id, rel?)`                             | Link two entries; omit `rel` to remove all links between them                                                                                                                                                   |
 | `get_relations(id)`                                        | Links in both directions                                                                                                                                                                                        |
-| `delete(id)`                                               | Remove an entry (cascades to its relations)                                                                                                                                                                     |
+| `delete(id)`                                               | Mark an entry as deleted; `save(id, undelete=True)` restores it for 30 days, then it's purged                                                                                                                   |
 
 Entries are addressed by `ns` (namespace, e.g. `project/subsystem`) plus `key` (a slug unique within the
 namespace). `ns` filters are prefix matches, so `ns="project"` covers every subsystem under it.

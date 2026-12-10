@@ -108,7 +108,7 @@ _ROW = {
     "id": 1, "ns": "proj/a", "key": "k1", "title": "Title",
     "description": "Desc", "tags": '["x", "y"]', "data": "payload",
     "created_at": "2026-08-28 00:00:00", "updated_at": "2026-08-28 00:00:00",
-    "revision": 1, "current_revision": 1, "oldest_revision": 1,
+    "revision": 1, "current_revision": 1, "oldest_revision": 1, "deleted_at": None,
 }
 
 
@@ -140,9 +140,9 @@ def test_get_omits_relations_block_when_none():
 
 _REL_ROWS = [
     {"rel": "see_also", "from_id": 1, "to_id": 3, "ns": "n", "key": "b",
-     "title": "B", "updated_at": "2026-08-28", "direction": "outgoing"},
+     "title": "B", "updated_at": "2026-08-28", "direction": "outgoing", "deleted_at": None},
     {"rel": "part_of", "from_id": 2, "to_id": 1, "ns": "n", "key": "c",
-     "title": "C", "updated_at": "2026-08-27", "direction": "incoming"},
+     "title": "C", "updated_at": "2026-08-27", "direction": "incoming", "deleted_at": None},
 ]
 
 
@@ -188,7 +188,7 @@ def test_search_no_results():
 
 def test_search_formats_rows():
     rows = [
-        {"id": 1, "ns": "proj/a", "key": "k1", "title": "Title", "updated_at": "2026-08-28", "snip": "**hit**"},
+        {"id": 1, "ns": "proj/a", "key": "k1", "title": "Title", "updated_at": "2026-08-28", "snip": "**hit**", "deleted_at": None},
     ]
     with patch("mcp_kb_sqlite.server.queries.search_entries", return_value=rows):
         result = search("hit")
@@ -217,15 +217,17 @@ def test_list_no_entries():
 
 
 def test_list_shows_total_when_all_shown():
-    rows = [{"id": 1, "ns": "n", "key": "k", "title": "T", "updated_at": "2026-08-28"}]
+    rows = [{"id": 1, "ns": "n", "key": "k", "title": "T", "updated_at": "2026-08-28", "deleted_at": None}]
     with patch("mcp_kb_sqlite.server.queries.list_entries", return_value=(rows, 1)):
         result = list()
     assert "(1 total)" in result
 
 
 def test_list_shows_offset_hint_when_more_remain():
-    rows = [{"id": 1, "ns": "n", "key": "k", "title": "T", "updated_at": "2026-08-28"}]
-    with patch("mcp_kb_sqlite.server.queries.list_entries", return_value=(rows, 5)):
+    rows = [{"id": 1, "ns": "n", "key": "k", "title": "T", "updated_at": "2026-08-28", "deleted_at": None}]
+    with patch("mcp_kb_sqlite.server.queries.list_entries", return_value=(rows, 5)), patch(
+        "mcp_kb_sqlite.server.queries.count_deleted", return_value=0
+    ):
         result = list(limit=1)
     assert "1 of 5" in result
     assert "offset=1" in result
@@ -246,9 +248,9 @@ def test_list_namespaces_empty():
 
 def test_list_namespaces_blank_line_between_top_level_groups():
     rows = [
-        {"ns": "proj/a", "cnt": 1, "last_updated": "2026-08-28"},
-        {"ns": "proj/b", "cnt": 2, "last_updated": "2026-08-27"},
-        {"ns": "other", "cnt": 1, "last_updated": "2026-08-26"},
+        {"ns": "proj/a", "cnt": 1, "deleted": 0, "last_updated": "2026-08-28"},
+        {"ns": "proj/b", "cnt": 2, "deleted": 0, "last_updated": "2026-08-27"},
+        {"ns": "other", "cnt": 1, "deleted": 0, "last_updated": "2026-08-26"},
     ]
     with patch("mcp_kb_sqlite.server.queries.list_namespaces", return_value=rows):
         result = list_namespaces()
@@ -294,9 +296,9 @@ def test_get_relations_empty():
 def test_get_relations_formats_outgoing_and_incoming():
     rows = [
         {"rel": "see_also", "from_id": 1, "to_id": 2, "ns": "n", "key": "b",
-         "title": "B", "updated_at": "2026-08-28", "direction": "outgoing"},
+         "title": "B", "updated_at": "2026-08-28", "direction": "outgoing", "deleted_at": None},
         {"rel": "part_of", "from_id": 3, "to_id": 1, "ns": "n", "key": "c",
-         "title": "C", "updated_at": "2026-08-28", "direction": "incoming"},
+         "title": "C", "updated_at": "2026-08-28", "direction": "incoming", "deleted_at": None},
     ]
     with patch("mcp_kb_sqlite.server.queries.get_relations", return_value=rows):
         result = get_relations(1)
@@ -336,13 +338,18 @@ def test_replace_value_error_becomes_error_message():
 
 # ---------- delete ----------
 
-def test_delete_success():
-    with patch("mcp_kb_sqlite.server.queries.delete_entry", return_value=True):
-        assert delete(1) == "Deleted id=1"
+def test_delete_success_says_how_to_restore():
+    row = {"id": 1, "ns": "n", "key": "k", "deleted_at": None}
+    with patch("mcp_kb_sqlite.server.queries.delete_entry", return_value=row):
+        assert delete(1) == (
+            "Deleted: n/k (id=1). Restorable for 30 days: save(id=1, undelete=True)"
+        )
 
 
 def test_delete_not_found():
-    with patch("mcp_kb_sqlite.server.queries.delete_entry", return_value=False):
+    with patch(
+        "mcp_kb_sqlite.server.queries.delete_entry", side_effect=queries.EntryNotFound(999)
+    ):
         assert delete(999) == "Not found: id=999"
 
 
@@ -483,3 +490,124 @@ def test_restore_rejects_other_fields(edited_entry, extra):
 
 def test_restore_requires_id(edited_entry):
     assert save(restore_revision=1).startswith("Error: restore_revision")
+
+
+# ---------- soft delete (real db) ----------
+
+@pytest.fixture
+def deleted_entry(edited_entry):
+    """Entry 1 (see edited_entry; related to entry 2) is deleted."""
+    delete(1)
+
+
+def test_delete_twice_keeps_the_first_date(deleted_entry):
+    assert delete(1).startswith("Already deleted on ")
+
+
+def test_get_deleted_entry_is_readable_and_marked(deleted_entry):
+    result = get(1, include_data=True)
+    assert result.startswith("[DELETED ")
+    assert "restore with save(id=1, undelete=True)" in result.split("\n")[0]
+    assert "New title" in result
+
+
+def test_get_old_revision_of_deleted_entry(deleted_entry):
+    result = get(1, include_data=True, revision=1)
+    assert result.startswith("[DELETED ")
+    assert result.endswith("original")
+
+
+def test_list_puts_deleted_last_and_marks_it(deleted_entry):
+    first, second, total = list().split("\n")
+    assert first.startswith("id=2 ")
+    assert "DELETED" not in first
+    assert second.startswith("id=1 ")
+    assert "[DELETED " in second
+    assert total == "(2 total)"
+
+
+def test_list_hints_where_deleted_are_when_page_hides_them(deleted_entry):
+    assert list(limit=1).endswith("(1 of 2 — use offset=1 for more) — 1 deleted, at offset=1")
+    assert "[DELETED " in list(limit=1, offset=1)
+
+
+def test_search_puts_deleted_last_even_if_more_relevant(deleted_entry):
+    save(ns="proj", key="c", title="Unrelated", data="mentions title once among many other words")
+    result = search("title")
+    assert result.index("proj/c") < result.index("proj/a")
+    assert "proj/a  [DELETED " in result
+
+
+def test_search_hints_where_deleted_are_when_page_hides_them(deleted_entry):
+    save(ns="proj", key="c", title="Another title")
+    assert search("title", limit=1).endswith("(1 of 2) — 1 deleted, at offset=1")
+
+
+def test_search_full_page_without_deleted_matches_has_no_footer(edited_entry):
+    assert "deleted" not in search("title", limit=1)
+
+
+def test_list_namespaces_counts_deleted_separately(deleted_entry):
+    assert list_namespaces().startswith("proj (1, +1 deleted) ")
+
+
+def test_relations_mark_deleted_and_put_it_last(deleted_entry):
+    save(ns="proj", key="c", title="Third")
+    save(id=1, undelete=True)
+    relate(2, 3)
+    delete(1)
+    for result in (get(2), get_relations(2)):
+        assert result.index("proj/c") < result.index("proj/a")
+        assert "New title  [DELETED " in result
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda: save(id=1, title="x"),
+        lambda: save(id=1, restore_revision=1),
+        lambda: replace(1, "a", "b"),
+        lambda: relate(1, 2, rel="part_of"),
+        lambda: relate(2, 1, rel=None),
+    ],
+    ids=["save", "restore_revision", "replace", "relate", "unrelate"],
+)
+def test_deleted_entry_rejects_writes(deleted_entry, write):
+    assert write() == "Error: id=1 is deleted — restore it first: save(id=1, undelete=True)"
+
+
+def test_create_over_deleted_entry_points_to_undelete(deleted_entry):
+    assert save(ns="proj", key="a", title="x") == (
+        "Error: proj/a belongs to a deleted entry (id=1) — "
+        "restore it with save(id=1, undelete=True), then update it"
+    )
+
+
+def test_rename_onto_deleted_entry_points_to_undelete(deleted_entry):
+    assert "belongs to a deleted entry (id=1)" in save(id=2, key="a")
+
+
+def test_undelete_brings_back_content_history_and_relations(deleted_entry):
+    assert save(id=1, undelete=True) == "Undeleted: proj/a (id=1)"
+    result = get(1)
+    assert "DELETED" not in result
+    assert "revision: 3 (oldest: 1)" in result
+    assert "relations (1)" in result
+
+
+def test_undelete_of_live_entry_is_an_error(edited_entry):
+    assert save(id=1, undelete=True) == "Error: id=1 is not deleted"
+
+
+def test_undelete_missing_entry(edited_entry):
+    assert save(id=999, undelete=True) == "Not found: id=999"
+
+
+@pytest.mark.parametrize("extra", [{"data": "x"}, {"title": "x"}, {"restore_revision": 1}])
+def test_undelete_rejects_other_fields(deleted_entry, extra):
+    assert save(id=1, undelete=True, **extra).startswith("Error: undelete takes only id")
+    assert get(1).startswith("[DELETED ")
+
+
+def test_undelete_requires_id(edited_entry):
+    assert save(undelete=True).startswith("Error: undelete takes only id")
