@@ -160,6 +160,30 @@ def test_deleted_entry_stays_in_relations_end_to_end():
     assert "t/a — A  [DELETED " in get_relations(2)
 
 
+def test_recover_wiped_then_deleted_entry_end_to_end():
+    save(ns="t", key="a", title="A", data="hard-won knowledge")
+
+    # An agent wipes the data; the reply shows it and names the revision to go back to.
+    wiped = save(id=1, data="")
+    assert "data: 18 → 0 chars, previous saved as revision 1" in wiped
+    assert "data: 0 chars" in get(1)
+
+    # Check the old state, then roll back to it.
+    assert get(1, include_data=True, revision=1).endswith("hard-won knowledge")
+    assert save(id=1, restore_revision=1).startswith("Restored revision 1 into: t/a")
+    assert get(1, include_data=True).endswith("hard-won knowledge")
+
+    # Delete it, find it again by search, bring it back.
+    assert "save(id=1, undelete=True)" in delete(1)
+    assert "t/a  [DELETED " in search("knowledge")
+    assert save(id=1, undelete=True) == "Undeleted: t/a (id=1)"
+
+    restored = get(1, include_data=True)
+    assert "DELETED" not in restored
+    assert "revision: 3 (oldest: 1)" in restored
+    assert restored.endswith("hard-won knowledge")
+
+
 def test_search_compound_words_work_with_and_without_quotes():
     save(ns="proj/a", key="k1", title="Replica setup", description="database read-only mode at 127.0.0.1")
 
