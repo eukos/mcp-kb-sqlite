@@ -23,6 +23,14 @@ class EntryClash(Exception):
         super().__init__(f"{ns}/{key} already exists (id={id})")
 
 
+class RevisionNotFound(Exception):
+    def __init__(self, revision: int, oldest: int, current: int):
+        self.revision = revision
+        self.oldest = oldest
+        self.current = current
+        super().__init__(f"revision {revision} not found, available: {oldest}-{current}")
+
+
 def _ns_params(ns: str) -> list:
     return [ns, ns + "/%"]
 
@@ -114,13 +122,39 @@ def update_entry(id, ns, key, title, description, tags, data) -> dict:
     return {"id": id, "ns": new_ns, "key": new_key, "changed": changed}
 
 
-def get_entry(id: int) -> sqlite3.Row | None:
+def get_entry(id: int, revision: int | None = None) -> dict | None:
+    """The entry as it is now, or as it was at `revision`. Besides the columns, returns
+    'revision' (the one returned), 'current_revision' and 'oldest_revision'.
+    None if the entry doesn't exist; raises RevisionNotFound if the revision doesn't."""
     with get_conn() as conn:
-        return conn.execute(
+        row = conn.execute(
             "SELECT id, ns, key, title, description, tags, data, created_at, updated_at "
             "FROM entries WHERE id = ?",
             (id,),
         ).fetchone()
+        if not row:
+            return None
+        span = conn.execute(
+            "SELECT MIN(revision) AS oldest, MAX(revision) AS newest "
+            "FROM entry_revisions WHERE entry_id = ?",
+            (id,),
+        ).fetchone()
+        current = (span["newest"] or 0) + 1
+        oldest = span["oldest"] or current
+        entry = dict(row)
+        if revision is not None and revision != current:
+            old = conn.execute(
+                "SELECT ns, key, title, description, tags, data, updated_at "
+                "FROM entry_revisions WHERE entry_id = ? AND revision = ?",
+                (id, revision),
+            ).fetchone()
+            if not old:
+                raise RevisionNotFound(revision, oldest, current)
+            entry.update(dict(old))
+    entry["revision"] = current if revision is None else revision
+    entry["current_revision"] = current
+    entry["oldest_revision"] = oldest
+    return entry
 
 
 def _quote_fts_query(query: str) -> str:

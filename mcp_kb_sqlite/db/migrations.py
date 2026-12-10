@@ -1,7 +1,5 @@
 import sqlite3
 
-REVISION_LIMIT = 100
-
 
 def _run_script(conn, script: str) -> None:
     """Execute a multi-statement script inside the caller's transaction.
@@ -104,9 +102,9 @@ def _migrate_v1(conn) -> None:
 
 def _migrate_v2(conn) -> None:
     """Entry history and soft delete. A trigger snapshots the old row into
-    entry_revisions before any content change, keeping the last REVISION_LIMIT
+    entry_revisions before any content change, keeping the last 100
     per entry. The current revision number is not stored: it is MAX(revision) + 1."""
-    _run_script(conn, f"""
+    _run_script(conn, """
         ALTER TABLE entries ADD COLUMN deleted_at DATETIME;
 
         CREATE TABLE entry_revisions (
@@ -140,7 +138,7 @@ def _migrate_v2(conn) -> None:
             WHERE entry_id = old.id
               AND revision <= (
                   SELECT MAX(revision) FROM entry_revisions WHERE entry_id = old.id
-              ) - {REVISION_LIMIT};
+              ) - 100;
         END;
     """)
 

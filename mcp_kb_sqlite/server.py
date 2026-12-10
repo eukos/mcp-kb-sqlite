@@ -34,6 +34,28 @@ def _relation_lines(rows) -> str:
     return "\n".join(lines)
 
 
+def _revision_label(row) -> str:
+    revision, current, oldest = (
+        row["revision"], row["current_revision"], row["oldest_revision"]
+    )
+    if revision != current:
+        return f"revision: {revision} (OLD, current: {current})"
+    if oldest != current:
+        return f"revision: {revision} (oldest: {oldest})"
+    return f"revision: {revision}"
+
+
+def _recent_relations_block(id: int) -> str:
+    rels, total = queries.get_recent_relations(id, RECENT_RELATION_LIMIT)
+    if not rels:
+        return ""
+    if total > len(rels):
+        header = f"relations (last {len(rels)} of {total} — call get_relations for all):"
+    else:
+        header = f"relations ({total}):"
+    return f"\n{header}\n{_relation_lines(rels)}"
+
+
 @mcp.tool()
 def save(
     id: int | None = None,
@@ -70,27 +92,29 @@ def save(
 
 
 @mcp.tool()
-def get(id: int, include_data: bool = False) -> str:
-    """Fetch a KB entry by id. Returns title, description, tags, and dates by default;
-    pass include_data=True to also get the data payload. Also lists related entries."""
-    row = queries.get_entry(id)
+def get(id: int, include_data: bool = False, revision: int | None = None) -> str:
+    """Fetch a KB entry by id. Returns title, description, tags, dates and data size by default;
+    pass include_data=True to also get the data payload. revision=N reads an earlier state.
+    Also lists related entries."""
+    try:
+        row = queries.get_entry(id, revision)
+    except queries.RevisionNotFound as e:
+        return f"Error: {e}"
     if not row:
         return f"Not found: id={id}"
     tags = json.loads(row["tags"]) if row["tags"] else []
     tags_str = f"  tags={tags}" if tags else ""
     desc_str = f"\n{row['description']}" if row["description"] else ""
+    is_old = row["revision"] != row["current_revision"]
     out = (
-        f"id={row['id']} | {row['ns']}/{row['key']}{tags_str}"
+        f"id={row['id']} | {row['ns']}/{row['key']}  {_revision_label(row)}{tags_str}"
         f"  created: {_fmt_date(row['created_at'])}  updated: {_fmt_date(row['updated_at'])}\n"
-        f"{row['title']}{desc_str}"
+        f"{row['title']}{desc_str}\n"
+        f"data: {len(row['data'] or '')} chars"
     )
-    rels, total = queries.get_recent_relations(id, RECENT_RELATION_LIMIT)
-    if rels:
-        if total > len(rels):
-            out += f"\nrelations (last {len(rels)} of {total} — call get_relations for all):"
-        else:
-            out += f"\nrelations ({total}):"
-        out += "\n" + _relation_lines(rels)
+    # Relations aren't versioned, so they'd be misleading next to an old state.
+    if not is_old:
+        out += _recent_relations_block(id)
     if include_data and row["data"]:
         out += f"\n\n--- data ---\n{row['data']}"
     return out

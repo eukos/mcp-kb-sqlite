@@ -6,10 +6,11 @@ import pytest
 from mcp_kb_sqlite.db import migrations
 from mcp_kb_sqlite.db.migrations import (
     MIGRATIONS,
-    REVISION_LIMIT,
     _migrate_v0,
     run_migrations,
 )
+
+REVISION_LIMIT = 100
 
 
 @pytest.fixture
