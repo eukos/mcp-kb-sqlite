@@ -4,6 +4,7 @@ import pytest
 
 import mcp_kb_sqlite.db as db_module
 from mcp_kb_sqlite.db import get_conn, get_db_path, init_db
+from mcp_kb_sqlite.db.migrations import MIGRATIONS
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +94,7 @@ def test_init_db_is_idempotent(monkeypatch, tmp_path):
         version = conn.execute(
             "SELECT value FROM db_meta WHERE key='schema_version'"
         ).fetchone()["value"]
-    assert version == "2"
+    assert version == str(len(MIGRATIONS))
 
 
 def test_init_db_creates_no_backup_on_fresh_install(monkeypatch, tmp_path):
@@ -127,7 +128,7 @@ def test_init_db_backs_up_existing_db_with_pending_migration(monkeypatch, tmp_pa
         version = conn.execute(
             "SELECT value FROM db_meta WHERE key='schema_version'"
         ).fetchone()["value"]
-    assert version == "2"
+    assert version == str(len(MIGRATIONS))
 
     # the backup must be a standalone, restorable snapshot of the pre-migration state
     import sqlite3

@@ -477,7 +477,7 @@ cli = [
 
 [[package]]
 name = "mcp-kb-sqlite"
-version = "0.2.2rc1"
+version = "0.3.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "mcp", extra = ["cli"] },
