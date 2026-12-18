@@ -17,6 +17,7 @@ __all__ = [
 
 def main() -> None:
     init_db()
+    queries.purge_deleted()
     mcp.run(transport="stdio")
 
 

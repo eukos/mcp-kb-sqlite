@@ -344,21 +344,54 @@ def test_replace_entry_replace_all_replaces_every_occurrence():
     assert queries.get_entry(1)["data"] == "bar bar bar"
 
 
-# ---------- delete_entry ----------
+# ---------- delete_entry / purge_deleted ----------
 
-def test_delete_entry_returns_true_when_deleted():
-    queries.create_entry("proj", "a", "A", None, None, None)
-    assert queries.delete_entry(1) is True
-    assert queries.get_entry(1) is None
-
-
-def test_delete_entry_returns_false_when_missing():
-    assert queries.delete_entry(999) is False
+def _age_deletion(id: int, days: int) -> None:
+    with db_module.get_conn() as conn:
+        conn.execute(
+            "UPDATE entries SET deleted_at = datetime('now', ?) WHERE id = ?",
+            (f"-{days} days", id),
+        )
 
 
-def test_delete_entry_cascades_relations():
-    queries.create_entry("proj", "a", "A", None, None, None)
-    queries.create_entry("proj", "b", "B", None, None, None)
-    queries.add_relation(1, 2, "see_also")
+def test_delete_entry_only_marks_it():
+    queries.create_entry("proj", "a", "A", None, None, "payload")
     queries.delete_entry(1)
-    assert queries.get_relations(2) == []
+    row = queries.get_entry(1)
+    assert row["deleted_at"] is not None
+    assert row["data"] == "payload"
+    assert row["current_revision"] == 1
+
+
+def test_delete_entry_again_does_not_restart_the_clock():
+    queries.create_entry("proj", "a", "A", None, None, None)
+    queries.delete_entry(1)
+    _age_deletion(1, 10)
+    before = queries.get_entry(1)["deleted_at"]
+    assert queries.delete_entry(1)["deleted_at"] == before
+    assert queries.get_entry(1)["deleted_at"] == before
+
+
+def test_delete_entry_missing_raises():
+    with pytest.raises(queries.EntryNotFound):
+        queries.delete_entry(999)
+
+
+def test_purge_removes_only_expired_entries_with_their_history_and_relations():
+    for key in ("expired", "recent", "live"):
+        queries.create_entry("proj", key, key, None, None, None)
+    queries.update_entry(1, None, None, "edited", None, None, None)
+    queries.add_relation(1, 3, "see_also")
+    queries.delete_entry(1)
+    queries.delete_entry(2)
+    _age_deletion(1, queries.RETENTION_DAYS + 1)
+    _age_deletion(2, queries.RETENTION_DAYS - 1)
+
+    assert queries.purge_deleted() == 1
+
+    assert queries.get_entry(1) is None
+    assert queries.get_entry(2) is not None
+    assert queries.get_entry(3) is not None
+    assert queries.get_relations(3) == []
+    with db_module.get_conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM entry_revisions").fetchone()[0] == 0

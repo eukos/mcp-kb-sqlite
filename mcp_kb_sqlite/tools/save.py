@@ -1,6 +1,6 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import change_note
+from mcp_kb_sqlite.tools._format import WRITE_ERRORS, change_note, error_text
 
 
 def _create(*fields) -> str:
@@ -38,9 +38,5 @@ def save(
     fields = (ns, key, title, description, tags, data)
     try:
         return _create(*fields) if id is None else _update(id, *fields)
-    except ValueError as e:
-        return f"Error: {e}"
-    except queries.EntryNotFound as e:
-        return f"Not found: id={e.id}"
-    except queries.EntryClash as e:
-        return f"Error: {e.ns}/{e.key} already exists (id={e.id}) — pass id={e.id} to update it"
+    except WRITE_ERRORS as e:
+        return error_text(e)

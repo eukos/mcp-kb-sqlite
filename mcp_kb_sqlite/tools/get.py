@@ -2,7 +2,13 @@ import json
 
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import RECENT_RELATION_LIMIT, fmt_date, relation_lines
+from mcp_kb_sqlite.tools._format import (
+    RECENT_RELATION_LIMIT,
+    deleted_mark,
+    fmt_date,
+    relation_lines,
+    restore_call,
+)
 
 
 def _revision_label(row) -> str:
@@ -42,7 +48,11 @@ def get(id: int, include_data: bool = False, revision: int | None = None) -> str
     tags_str = f"  tags={tags}" if tags else ""
     desc_str = f"\n{row['description']}" if row["description"] else ""
     is_old = row["revision"] != row["current_revision"]
+    deleted_str = (
+        f"{deleted_mark(row)} restore with {restore_call(id)}\n" if row["deleted_at"] else ""
+    )
     out = (
+        f"{deleted_str}"
         f"id={row['id']} | {row['ns']}/{row['key']}  {_revision_label(row)}{tags_str}"
         f"  created: {fmt_date(row['created_at'])}  updated: {fmt_date(row['updated_at'])}\n"
         f"{row['title']}{desc_str}\n"

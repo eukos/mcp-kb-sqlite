@@ -1,6 +1,6 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import fmt_date
+from mcp_kb_sqlite.tools._format import deleted_mark, fmt_date, hidden_deleted_hint
 
 
 @mcp.tool()
@@ -9,7 +9,8 @@ def list(
     limit: int = 20,
     offset: int = 0,
 ) -> str:
-    """List entries (id, ns/key, title, updated_at). Optionally filter by ns prefix."""
+    """List entries (id, ns/key, title, updated_at). Optionally filter by ns prefix.
+    Deleted entries are marked [DELETED] and listed last."""
     limit = min(limit, 100)
     rows, total = queries.list_entries(ns, limit, offset)
 
@@ -17,12 +18,15 @@ def list(
         return "No entries found."
 
     lines = [
-        f"id={r['id']} | {r['ns']}/{r['key']} | {r['title']} | {fmt_date(r['updated_at'])}"
+        f"id={r['id']} | {r['ns']}/{r['key']} | {r['title']} | "
+        f"{deleted_mark(r) or fmt_date(r['updated_at'])}"
         for r in rows
     ]
     shown_end = offset + len(rows)
     if total > shown_end:
-        lines.append(f"({shown_end} of {total} — use offset={shown_end} for more)")
+        deleted = queries.count_deleted(ns)
+        hint = hidden_deleted_hint(rows, total - deleted, deleted)
+        lines.append(f"({shown_end} of {total} — use offset={shown_end} for more){hint}")
     else:
         lines.append(f"({total} total)")
     return "\n".join(lines)
@@ -45,5 +49,6 @@ def list_namespaces() -> str:
             if prev_top is not None:
                 lines.append("")
             prev_top = top
-        lines.append(f"{r['ns']} ({r['cnt']}) {fmt_date(r['last_updated'])}")
+        deleted = f", +{r['deleted']} deleted" if r["deleted"] else ""
+        lines.append(f"{r['ns']} ({r['cnt']}{deleted}) {fmt_date(r['last_updated'])}")
     return "\n".join(lines)

@@ -1,18 +1,22 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import change_note
+from mcp_kb_sqlite.tools._format import WRITE_ERRORS, change_note, error_text
 
 
 @mcp.tool()
-def restore(id: int, revision: int) -> str:
-    """Undo edits: copy title, description, tags and data of an earlier revision back into
-    the entry (don't retype old content). ns/key stay as they are. The state being replaced
-    is saved as a revision, so a restore can be undone too."""
+def restore(id: int, revision: int | None = None) -> str:
+    """Undo a delete or edits. restore(id) brings back a deleted entry. restore(id,
+    revision=N) copies title, description, tags and data of revision N back into the entry
+    (don't retype old content), undeleting it if needed. ns/key stay as they are. The
+    state being replaced is saved as a revision, so a restore can be undone too."""
     try:
         result = queries.restore_entry(id, revision)
-    except (ValueError, queries.RevisionNotFound) as e:
-        return f"Error: {e}"
-    except queries.EntryNotFound as e:
-        return f"Not found: id={e.id}"
-    note = change_note(result) or " — same content, nothing changed"
-    return f"Restored revision {revision} into: {result['ns']}/{result['key']} (id={id}){note}"
+    except WRITE_ERRORS as e:
+        return error_text(e)
+    name = f"{result['ns']}/{result['key']} (id={id})"
+    if revision is None:
+        return f"Undeleted: {name}"
+    action = "Undeleted and restored" if result["undeleted"] else "Restored"
+    unchanged = " — same content" if result["undeleted"] else " — same content, nothing changed"
+    note = change_note(result) or unchanged
+    return f"{action} revision {revision} into: {name}{note}"

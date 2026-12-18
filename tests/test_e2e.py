@@ -18,6 +18,7 @@ from mcp_kb_sqlite.server import (
     list_namespaces,
     relate,
     replace,
+    restore,
     save,
     search,
 )
@@ -138,26 +139,50 @@ def test_full_lifecycle():
     assert replace(1, "nonexistent text", "x") == "Error: old_string not found in id=1"
     assert replace(999, "a", "b") == "Not found: id=999"
 
-    # 17. delete() removes an entry; a second delete reports not found.
-    assert delete(2) == "Deleted id=2"
-    assert delete(2) == "Not found: id=2"
-    assert get(2) == "Not found: id=2"
+    # 17. delete() marks an entry; a second delete says so.
+    assert delete(2).startswith("Deleted: proj/frontend/auth-ui (id=2).")
+    assert delete(2).startswith("Already deleted on ")
+    assert get(2).startswith("[DELETED ")
 
-    # 18. Final state: only entry 1 remains.
-    final_listing = list()
-    assert "auth-flow" in final_listing
-    assert "auth-ui" not in final_listing
-    assert "(1 total)" in final_listing
+    # 18. Final state: the deleted entry is still listed, last and marked.
+    live, deleted, total = list().split("\n")
+    assert "auth-flow" in live
+    assert "auth-ui" in deleted and "[DELETED " in deleted
+    assert total == "(2 total)"
 
 
-def test_delete_cascades_relations_end_to_end():
+def test_deleted_entry_stays_in_relations_end_to_end():
     save(ns="t", key="a", title="A")
     save(ns="t", key="b", title="B")
     relate(1, 2)
 
-    assert delete(1) == "Deleted id=1"
+    delete(1)
 
-    assert get_relations(2) == "No relations found for id=2"
+    assert "t/a — A  [DELETED " in get_relations(2)
+
+
+def test_recover_wiped_then_deleted_entry_end_to_end():
+    save(ns="t", key="a", title="A", data="hard-won knowledge")
+
+    # An agent wipes the data; the reply shows it and names the revision to go back to.
+    wiped = save(id=1, data="")
+    assert "data: 18 → 0 chars, previous saved as revision 1" in wiped
+    assert "data: 0 chars" in get(1)
+
+    # Check the old state, then roll back to it.
+    assert get(1, include_data=True, revision=1).endswith("hard-won knowledge")
+    assert restore(1, revision=1).startswith("Restored revision 1 into: t/a")
+    assert get(1, include_data=True).endswith("hard-won knowledge")
+
+    # Delete it, find it again by search, bring it back.
+    assert "restore(id=1)" in delete(1)
+    assert "t/a  [DELETED " in search("knowledge")
+    assert restore(1) == "Undeleted: t/a (id=1)"
+
+    restored = get(1, include_data=True)
+    assert "DELETED" not in restored
+    assert "revision: 3 (oldest: 1)" in restored
+    assert restored.endswith("hard-won knowledge")
 
 
 def test_search_compound_words_work_with_and_without_quotes():

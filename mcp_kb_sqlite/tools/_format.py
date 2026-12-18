@@ -1,8 +1,50 @@
 """Text formatting shared by the tools."""
 
+from mcp_kb_sqlite.db import queries
+
 
 def fmt_date(ts: str | None) -> str:
     return ts[:10] if ts else "?"
+
+
+def deleted_mark(row) -> str:
+    return f"[DELETED {fmt_date(row['deleted_at'])}]" if row["deleted_at"] else ""
+
+
+def restore_call(id: int) -> str:
+    return f"restore(id={id})"
+
+
+def hidden_deleted_hint(rows, live: int, deleted: int) -> str:
+    """For a page with more results after it: say where the deleted ones are, if none
+    made it onto this page."""
+    if not deleted or any(r["deleted_at"] for r in rows):
+        return ""
+    return f" — {deleted} deleted, at offset={live}"
+
+
+def error_text(e: Exception) -> str:
+    if isinstance(e, queries.EntryNotFound):
+        return f"Not found: id={e.id}"
+    if isinstance(e, queries.EntryDeleted):
+        return f"Error: id={e.id} is deleted — restore it first: {restore_call(e.id)}"
+    if isinstance(e, queries.EntryClash):
+        if e.deleted:
+            return (
+                f"Error: {e.ns}/{e.key} belongs to a deleted entry (id={e.id}) — "
+                f"restore it with {restore_call(e.id)}, then update it"
+            )
+        return f"Error: {e.ns}/{e.key} already exists (id={e.id}) — pass id={e.id} to update it"
+    return f"Error: {e}"
+
+
+WRITE_ERRORS = (
+    ValueError,
+    queries.EntryNotFound,
+    queries.EntryDeleted,
+    queries.EntryClash,
+    queries.RevisionNotFound,
+)
 
 
 RECENT_RELATION_LIMIT = 10
@@ -13,9 +55,9 @@ def relation_lines(rows) -> str:
     for r in rows:
         arrow = "-->" if r["direction"] == "outgoing" else "<--"
         other_id = r["to_id"] if r["direction"] == "outgoing" else r["from_id"]
+        when = deleted_mark(r) or f"(updated: {fmt_date(r['updated_at'])})"
         lines.append(
-            f"  [{r['rel']}] {arrow} id={other_id} | {r['ns']}/{r['key']} — {r['title']}"
-            f"  (updated: {fmt_date(r['updated_at'])})"
+            f"  [{r['rel']}] {arrow} id={other_id} | {r['ns']}/{r['key']} — {r['title']}  {when}"
         )
     return "\n".join(lines)
 
