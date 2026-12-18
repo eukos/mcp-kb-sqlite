@@ -18,7 +18,9 @@ def _revision_label(row) -> str:
     if revision != current:
         return f"revision: {revision} (OLD, current: {current})"
     if oldest != current:
-        return f"revision: {revision} (oldest: {oldest})"
+        newest_old = current - 1
+        earlier = f"{oldest}-{newest_old}" if oldest != newest_old else f"{oldest}"
+        return f"revision: {revision} (earlier: {earlier})"
     return f"revision: {revision}"
 
 

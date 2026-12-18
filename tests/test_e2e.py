@@ -101,7 +101,7 @@ def test_full_lifecycle():
     updated = save(id=2, description="Login form, OAuth redirect UI, and error states")
     assert updated == (
         "Updated: proj/frontend/auth-ui (id=2) — fields: description; "
-        "previous saved as revision 1"
+        "undo: restore(id=2, revision=1)"
     )
     assert "error states" in get(2, include_data=False)
 
@@ -132,7 +132,7 @@ def test_full_lifecycle():
     # 16. replace() edits data in place without resending the whole field.
     replaced = replace(1, "detailed design notes", "detailed design notes, revised")
     assert replaced.startswith("Replaced in: proj/backend/auth-flow (id=1); data: ")
-    assert "previous saved as revision" in replaced
+    assert "undo: restore(id=1, revision=" in replaced
     assert "revised" in get(1, include_data=True)
 
     # 16b. replace() on a missing old_string, and on an unmatched id, fail cleanly.
@@ -166,7 +166,7 @@ def test_recover_wiped_then_deleted_entry_end_to_end():
 
     # An agent wipes the data; the reply shows it and names the revision to go back to.
     wiped = save(id=1, data="")
-    assert "data: 18 → 0 chars, previous saved as revision 1" in wiped
+    assert "data: 18 → 0 chars; undo: restore(id=1, revision=1)" in wiped
     assert "data: 0 chars" in get(1)
 
     # Check the old state, then roll back to it.
@@ -181,7 +181,7 @@ def test_recover_wiped_then_deleted_entry_end_to_end():
 
     restored = get(1, include_data=True)
     assert "DELETED" not in restored
-    assert "revision: 3 (oldest: 1)" in restored
+    assert "revision: 3 (earlier: 1-2)" in restored
     assert restored.endswith("hard-won knowledge")
 
 

@@ -371,7 +371,7 @@ def edited_entry(monkeypatch, tmp_path):
 
 def test_get_current_shows_revision_range_and_zero_size(edited_entry):
     result = get(1)
-    assert "revision: 3 (oldest: 1)" in result
+    assert "revision: 3 (earlier: 1-2)" in result
     assert "data: 0 chars" in result
     assert "relations (1)" in result
 
@@ -380,6 +380,11 @@ def test_get_unedited_entry_shows_bare_revision(edited_entry):
     result = get(2)
     assert "revision: 1  created" in result
     assert "oldest" not in result
+
+
+def test_get_with_one_earlier_revision_names_just_it(edited_entry):
+    save(id=2, data="x")
+    assert "revision: 2 (earlier: 1)  created" in get(2)
 
 
 def test_get_old_revision_returns_that_state(edited_entry):
@@ -413,7 +418,7 @@ def test_get_revision_of_missing_entry_is_not_found(edited_entry):
 def test_get_reports_oldest_kept_revision_after_pruning(edited_entry):
     for i in range(100):  # 100 revisions are kept
         save(id=1, data=f"edit {i}")
-    assert "revision: 103 (oldest: 3)" in get(1)
+    assert "revision: 103 (earlier: 3-102)" in get(1)
     assert get(1, revision=2).startswith("Error: revision 2 not found, available: 3-")
 
 
@@ -421,12 +426,12 @@ def test_get_reports_oldest_kept_revision_after_pruning(edited_entry):
 
 def test_save_reports_size_change_and_saved_revision(edited_entry):
     assert save(id=1, data="abc") == (
-        "Updated: proj/a (id=1) — fields: data; data: 0 → 3 chars, previous saved as revision 3"
+        "Updated: proj/a (id=1) — fields: data; data: 0 → 3 chars; undo: restore(id=1, revision=3)"
     )
 
 
 def test_save_without_data_change_omits_sizes(edited_entry):
-    assert save(id=1, title="Another").endswith("fields: title; previous saved as revision 3")
+    assert save(id=1, title="Another").endswith("fields: title; undo: restore(id=1, revision=3)")
 
 
 def test_save_that_changes_nothing_saves_no_revision(edited_entry):
@@ -436,15 +441,15 @@ def test_save_that_changes_nothing_saves_no_revision(edited_entry):
 def test_replace_reports_size_change_and_saved_revision(edited_entry):
     save(id=1, data="hello")
     assert replace(1, "hello", "hi").endswith(
-        "; data: 5 → 2 chars, previous saved as revision 4"
+        "; data: 5 → 2 chars; undo: restore(id=1, revision=4)"
     )
 
 
 def test_restore_brings_back_content_exactly(edited_entry):
     result = restore(1, revision=1)
     assert result == (
-        "Restored revision 1 into: proj/a (id=1); data: 0 → 8 chars, "
-        "previous saved as revision 3"
+        "Restored revision 1 into: proj/a (id=1); data: 0 → 8 chars; "
+        "undo: restore(id=1, revision=3)"
     )
     current = get(1, include_data=True)
     assert "revision: 4" in current
@@ -585,7 +590,7 @@ def test_undelete_brings_back_content_history_and_relations(deleted_entry):
     assert restore(1) == "Undeleted: proj/a (id=1)"
     result = get(1)
     assert "DELETED" not in result
-    assert "revision: 3 (oldest: 1)" in result
+    assert "revision: 3 (earlier: 1-2)" in result
     assert "relations (1)" in result
 
 

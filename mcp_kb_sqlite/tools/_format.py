@@ -68,8 +68,8 @@ def change_note(result: dict, data_changed: bool = True) -> str:
     if saved is None:
         return ""
     sizes = (
-        f"data: {result['data_before']} → {result['data_after']} chars, "
+        f"data: {result['data_before']} → {result['data_after']} chars; "
         if data_changed
         else ""
     )
-    return f"; {sizes}previous saved as revision {saved}"
+    return f"; {sizes}undo: restore(id={result['id']}, revision={saved})"
