@@ -1,5 +1,6 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
+from mcp_kb_sqlite.tools._format import change_note
 
 
 @mcp.tool()
@@ -15,4 +16,4 @@ def replace(id: int, old_string: str, new_string: str, replace_all: bool = False
         return f"Not found: id={e.id}"
     except ValueError as e:
         return f"Error: {e}"
-    return f"Replaced in: {result['ns']}/{result['key']} (id={result['id']})"
+    return f"Replaced in: {result['ns']}/{result['key']} (id={result['id']}){change_note(result)}"

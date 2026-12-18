@@ -18,3 +18,16 @@ def relation_lines(rows) -> str:
             f"  (updated: {fmt_date(r['updated_at'])})"
         )
     return "\n".join(lines)
+
+
+def change_note(result: dict, data_changed: bool = True) -> str:
+    """Tail of a write reply, so a destructive edit is visible and easy to undo."""
+    saved = result.get("saved_revision")
+    if saved is None:
+        return ""
+    sizes = (
+        f"data: {result['data_before']} → {result['data_after']} chars, "
+        if data_changed
+        else ""
+    )
+    return f"; {sizes}previous saved as revision {saved}"

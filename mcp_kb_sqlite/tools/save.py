@@ -1,5 +1,18 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
+from mcp_kb_sqlite.tools._format import change_note
+
+
+def _create(*fields) -> str:
+    result = queries.create_entry(*fields)
+    return f"Created: {result['ns']}/{result['key']} (id={result['id']})"
+
+
+def _update(id: int, *fields) -> str:
+    result = queries.update_entry(id, *fields)
+    changed = ", ".join(result["changed"])
+    note = change_note(result, "data" in result["changed"])
+    return f"Updated: {result['ns']}/{result['key']} (id={result['id']}) — fields: {changed}{note}"
 
 
 @mcp.tool()
@@ -22,13 +35,9 @@ def save(
     title: short label. description: search-hint field — write the keywords/synonyms a user
     would actually query here, not just a prose summary. tags: 3-5 keywords. data: large payload,
     retrieved via get(). FTS-indexed fields are title, description, tags, and data."""
+    fields = (ns, key, title, description, tags, data)
     try:
-        if id is None:
-            result = queries.create_entry(ns, key, title, description, tags, data)
-            return f"Created: {result['ns']}/{result['key']} (id={result['id']})"
-        result = queries.update_entry(id, ns, key, title, description, tags, data)
-        changed = ", ".join(result["changed"])
-        return f"Updated: {result['ns']}/{result['key']} (id={result['id']}) — fields: {changed}"
+        return _create(*fields) if id is None else _update(id, *fields)
     except ValueError as e:
         return f"Error: {e}"
     except queries.EntryNotFound as e:

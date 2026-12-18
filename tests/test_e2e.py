@@ -98,7 +98,10 @@ def test_full_lifecycle():
 
     # 11. Update entry 2 — patch description only, leave title/tags untouched.
     updated = save(id=2, description="Login form, OAuth redirect UI, and error states")
-    assert updated == "Updated: proj/frontend/auth-ui (id=2) — fields: description"
+    assert updated == (
+        "Updated: proj/frontend/auth-ui (id=2) — fields: description; "
+        "previous saved as revision 1"
+    )
     assert "error states" in get(2, include_data=False)
 
     # 12. relate() links the two entries.
@@ -127,7 +130,8 @@ def test_full_lifecycle():
 
     # 16. replace() edits data in place without resending the whole field.
     replaced = replace(1, "detailed design notes", "detailed design notes, revised")
-    assert replaced == "Replaced in: proj/backend/auth-flow (id=1)"
+    assert replaced.startswith("Replaced in: proj/backend/auth-flow (id=1); data: ")
+    assert "previous saved as revision" in replaced
     assert "revised" in get(1, include_data=True)
 
     # 16b. replace() on a missing old_string, and on an unmatched id, fail cleanly.

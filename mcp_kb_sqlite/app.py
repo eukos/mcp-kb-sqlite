@@ -8,4 +8,4 @@ from pydantic import ConfigDict
 # defined below — must run before those decorators execute.
 ArgModelBase.model_config = ConfigDict(arbitrary_types_allowed=True, extra="forbid")
 
-mcp = MCPServer("mcp-kb-sqlite", instructions="Project knowledge base — search here before querying external sources; store cross-service architecture facts, investigation findings, and patterns worth preserving across sessions. Tools: search, save, get, list, relate, replace, delete.")
+mcp = MCPServer("mcp-kb-sqlite", instructions="Project knowledge base — search here before querying external sources; store cross-service architecture facts, investigation findings, and patterns worth preserving across sessions. Tools: search, save, get, list, relate, replace, restore, delete.")

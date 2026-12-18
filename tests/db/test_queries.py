@@ -37,7 +37,15 @@ def test_create_entry_clash_raises_entry_clash():
 def test_update_entry_patches_only_given_fields():
     queries.create_entry("proj/a", "k1", "Title", "desc", ["x"], "payload")
     result = queries.update_entry(1, None, None, None, "new desc", None, None)
-    assert result == {"id": 1, "ns": "proj/a", "key": "k1", "changed": ["description"]}
+    assert result == {
+        "id": 1,
+        "ns": "proj/a",
+        "key": "k1",
+        "changed": ["description"],
+        "data_before": 7,
+        "data_after": 7,
+        "saved_revision": 1,
+    }
     row = queries.get_entry(1)
     assert row["description"] == "new desc"
     assert row["title"] == "Title"
@@ -295,7 +303,14 @@ def test_get_recent_relations_empty_for_unrelated_entry():
 def test_replace_entry_replaces_single_match():
     queries.create_entry("proj", "a", "A", None, None, "hello world")
     result = queries.replace_entry(1, "world", "there")
-    assert result == {"id": 1, "ns": "proj", "key": "a"}
+    assert result == {
+        "id": 1,
+        "ns": "proj",
+        "key": "a",
+        "data_before": 11,
+        "data_after": 11,
+        "saved_revision": 1,
+    }
     assert queries.get_entry(1)["data"] == "hello there"
 
 

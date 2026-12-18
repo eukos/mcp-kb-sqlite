@@ -3,10 +3,11 @@ from mcp_kb_sqlite.db import init_db, queries
 from mcp_kb_sqlite.tools._format import fmt_date, relation_lines
 from mcp_kb_sqlite.tools.get import get
 from mcp_kb_sqlite.tools.replace import replace
+from mcp_kb_sqlite.tools.restore import restore
 from mcp_kb_sqlite.tools.save import save
 
 __all__ = [
-    'delete', 'get', 'get_relations', 'list', 'list_namespaces', 'relate', 'replace', 'save', 'search',
+    'delete', 'get', 'get_relations', 'list', 'list_namespaces', 'relate', 'replace', 'restore', 'save', 'search',
 ]
 
 

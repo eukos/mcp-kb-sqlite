@@ -1,7 +1,10 @@
 import sqlite3
 from unittest.mock import patch
 
-from mcp_kb_sqlite.db import queries
+import pytest
+
+import mcp_kb_sqlite.db as db_module
+from mcp_kb_sqlite.db import init_db, queries
 from mcp_kb_sqlite.server import (
     delete,
     get,
@@ -10,6 +13,7 @@ from mcp_kb_sqlite.server import (
     list_namespaces,
     relate,
     replace,
+    restore,
     save,
     search,
 )
@@ -105,6 +109,7 @@ _ROW = {
     "id": 1, "ns": "proj/a", "key": "k1", "title": "Title",
     "description": "Desc", "tags": '["x", "y"]', "data": "payload",
     "created_at": "2026-08-28 00:00:00", "updated_at": "2026-08-28 00:00:00",
+    "revision": 1, "current_revision": 1, "oldest_revision": 1,
 }
 
 
@@ -340,3 +345,132 @@ def test_delete_success():
 def test_delete_not_found():
     with patch("mcp_kb_sqlite.server.queries.delete_entry", return_value=False):
         assert delete(999) == "Not found: id=999"
+
+
+# ---------- get: revisions (real db) ----------
+
+@pytest.fixture
+def edited_entry(monkeypatch, tmp_path):
+    """Entry 1 at revision 3: data went 'original' -> 'second edit' -> wiped."""
+    monkeypatch.setattr(db_module, "_db_path", None)
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "kb.db"))
+    init_db()
+    save(ns="proj", key="a", title="Old title", data="original")
+    save(ns="proj", key="b", title="Other")
+    relate(1, 2)
+    save(id=1, title="New title", data="second edit")
+    save(id=1, data="")
+
+
+def test_get_current_shows_revision_range_and_zero_size(edited_entry):
+    result = get(1)
+    assert "revision: 3 (oldest: 1)" in result
+    assert "data: 0 chars" in result
+    assert "relations (1)" in result
+
+
+def test_get_unedited_entry_shows_bare_revision(edited_entry):
+    result = get(2)
+    assert "revision: 1  created" in result
+    assert "oldest" not in result
+
+
+def test_get_old_revision_returns_that_state(edited_entry):
+    result = get(1, revision=1, include_data=True)
+    assert "revision: 1 (OLD, current: 3)" in result
+    assert "Old title" in result
+    assert "data: 8 chars" in result
+    assert result.endswith("--- data ---\noriginal")
+    assert "relations" not in result
+
+
+def test_get_old_revision_without_data_shows_only_size(edited_entry):
+    result = get(1, revision=2)
+    assert "data: 11 chars" in result
+    assert "second edit" not in result
+
+
+def test_get_current_revision_by_number_matches_default(edited_entry):
+    assert get(1, revision=3) == get(1)
+
+
+@pytest.mark.parametrize("revision", [0, 4, -1])
+def test_get_unknown_revision_reports_available_range(edited_entry, revision):
+    assert get(1, revision=revision) == f"Error: revision {revision} not found, available: 1-3"
+
+
+def test_get_revision_of_missing_entry_is_not_found(edited_entry):
+    assert get(999, revision=1) == "Not found: id=999"
+
+
+def test_get_reports_oldest_kept_revision_after_pruning(edited_entry):
+    for i in range(100):  # 100 revisions are kept
+        save(id=1, data=f"edit {i}")
+    assert "revision: 103 (oldest: 3)" in get(1)
+    assert get(1, revision=2).startswith("Error: revision 2 not found, available: 3-")
+
+
+# ---------- restore and write replies (real db) ----------
+
+def test_save_reports_size_change_and_saved_revision(edited_entry):
+    assert save(id=1, data="abc") == (
+        "Updated: proj/a (id=1) — fields: data; data: 0 → 3 chars, previous saved as revision 3"
+    )
+
+
+def test_save_without_data_change_omits_sizes(edited_entry):
+    assert save(id=1, title="Another").endswith("fields: title; previous saved as revision 3")
+
+
+def test_save_that_changes_nothing_saves_no_revision(edited_entry):
+    assert save(id=1, title="New title").endswith("fields: title")
+
+
+def test_replace_reports_size_change_and_saved_revision(edited_entry):
+    save(id=1, data="hello")
+    assert replace(1, "hello", "hi").endswith(
+        "; data: 5 → 2 chars, previous saved as revision 4"
+    )
+
+
+def test_restore_brings_back_content_exactly(edited_entry):
+    result = restore(1, revision=1)
+    assert result == (
+        "Restored revision 1 into: proj/a (id=1); data: 0 → 8 chars, "
+        "previous saved as revision 3"
+    )
+    current = get(1, include_data=True)
+    assert "revision: 4" in current
+    assert "Old title" in current
+    assert current.endswith("--- data ---\noriginal")
+
+
+def test_restore_can_be_undone(edited_entry):
+    restore(1, revision=1)
+    restore(1, revision=3)
+    current = get(1)
+    assert "New title" in current
+    assert "data: 0 chars" in current
+
+
+def test_restore_keeps_current_ns_and_key(edited_entry):
+    save(id=1, ns="moved", key="elsewhere")
+    restore(1, revision=1)
+    assert "moved/elsewhere" in get(1)
+
+
+def test_restore_of_identical_content_changes_nothing(edited_entry):
+    save(id=1, ns="moved")
+    assert restore(1, revision=3).endswith("same content, nothing changed")
+
+
+def test_restore_current_revision_is_an_error(edited_entry):
+    assert restore(1, revision=3) == "Error: revision 3 is already the current one"
+
+
+def test_restore_unknown_revision_is_an_error(edited_entry):
+    assert restore(1, revision=9) == "Error: revision 9 not found, available: 1-3"
+
+
+def test_restore_missing_entry(edited_entry):
+    assert restore(999, revision=1) == "Not found: id=999"
