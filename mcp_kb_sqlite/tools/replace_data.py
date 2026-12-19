@@ -4,7 +4,7 @@ from mcp_kb_sqlite.tools._format import WRITE_ERRORS, change_note, error_text
 
 
 @mcp.tool()
-def replace(id: int, old_string: str, new_string: str, replace_all: bool = False) -> str:
+def replace_data(id: int, old_string: str, new_string: str, replace_all: bool = False) -> str:
     """Targeted edit to an entry's `data` field without resending the whole value.
     old_string must match exactly against the current data. Errors if not found, or if
     it matches more than once — pass replace_all=True to replace every occurrence, or

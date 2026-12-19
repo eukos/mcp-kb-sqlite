@@ -17,7 +17,7 @@ from mcp_kb_sqlite.server import (
     list,
     list_namespaces,
     relate,
-    replace,
+    replace_data,
     restore,
     save,
     search,
@@ -125,15 +125,18 @@ def test_full_lifecycle():
     assert get_relations(1) == "No relations found for id=1"
     assert "relations" not in get(1)
 
-    # 16. replace() edits data in place without resending the whole field.
-    replaced = replace(1, "detailed design notes", "detailed design notes, revised")
+    # 16. replace_data() edits data in place without resending the whole field.
+    replaced = replace_data(1, "detailed design notes", "detailed design notes, revised")
     assert replaced.startswith("Replaced in: proj/backend/auth-flow (id=1); data: ")
     assert "undo: restore(id=1, revision=" in replaced
     assert "revised" in get(1)
 
-    # 16b. replace() on a missing old_string, and on an unmatched id, fail cleanly.
-    assert replace(1, "nonexistent text", "x") == "Error: old_string not found in id=1"
-    assert replace(999, "a", "b") == "Not found: id=999"
+    # 16b. replace_data() on a missing old_string, and on an unmatched id, fail cleanly.
+    assert replace_data(1, "nonexistent text", "x") == (
+        "Error: old_string not found in data of id=1 — "
+        "replace_data edits only data; for title, description or tags use save(id=1, ...)"
+    )
+    assert replace_data(999, "a", "b") == "Not found: id=999"
 
     # 17. delete() marks an entry; a second delete says so.
     assert delete(2).startswith("Deleted: proj/frontend/auth-ui (id=2).")

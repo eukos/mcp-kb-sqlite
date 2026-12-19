@@ -12,7 +12,7 @@ from mcp_kb_sqlite.server import (
     list,
     list_namespaces,
     relate,
-    replace,
+    replace_data,
     restore,
     save,
     search,
@@ -322,7 +322,7 @@ def test_replace_success():
         "mcp_kb_sqlite.server.queries.replace_entry",
         return_value={"id": 1, "ns": "proj/a", "key": "k1"},
     ) as m:
-        result = replace(1, "old", "new")
+        result = replace_data(1, "old", "new")
     m.assert_called_once_with(1, "old", "new", False)
     assert result == "Replaced in: proj/a/k1 (id=1)"
 
@@ -332,7 +332,7 @@ def test_replace_not_found_becomes_error_message():
         "mcp_kb_sqlite.server.queries.replace_entry",
         side_effect=queries.EntryNotFound(999),
     ):
-        result = replace(999, "old", "new")
+        result = replace_data(999, "old", "new")
     assert result == "Not found: id=999"
 
 
@@ -341,7 +341,7 @@ def test_replace_value_error_becomes_error_message():
         "mcp_kb_sqlite.server.queries.replace_entry",
         side_effect=ValueError("old_string not found in id=1"),
     ):
-        result = replace(1, "old", "new")
+        result = replace_data(1, "old", "new")
     assert result == "Error: old_string not found in id=1"
 
 
@@ -448,7 +448,7 @@ def test_save_that_changes_nothing_saves_no_revision(edited_entry):
 
 def test_replace_reports_size_change_and_saved_revision(edited_entry):
     save(id=1, data="hello")
-    assert replace(1, "hello", "hi").endswith(
+    assert replace_data(1, "hello", "hi").endswith(
         "; data: 5 → 2 chars; undo: restore(id=1, revision=4)"
     )
 
@@ -573,7 +573,7 @@ def test_relations_mark_deleted_and_put_it_last(deleted_entry):
     "write",
     [
         lambda: save(id=1, title="x"),
-        lambda: replace(1, "a", "b"),
+        lambda: replace_data(1, "a", "b"),
         lambda: relate(1, 2, rel="part_of"),
         lambda: relate(2, 1, rel=None),
     ],

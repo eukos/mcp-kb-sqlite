@@ -420,7 +420,10 @@ def replace_entry(id: int, old_string: str, new_string: str, replace_all: bool =
         data = row["data"] or ""
         count = data.count(old_string)
         if count == 0:
-            raise ValueError(f"old_string not found in id={id}")
+            raise ValueError(
+                f"old_string not found in data of id={id} — replace_data edits only data; "
+                f"for title, description or tags use save(id={id}, ...)"
+            )
         if count > 1 and not replace_all:
             raise ValueError(
                 f"old_string matches {count} times in id={id} — pass replace_all=True "

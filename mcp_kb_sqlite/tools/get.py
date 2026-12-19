@@ -42,7 +42,7 @@ def _recent_relations_block(id: int) -> str:
 
 
 def _excerpt(row, lines: str, deleted_str: str) -> str:
-    """A short header and the requested lines of data, verbatim so they fit replace()."""
+    """A short header and the requested lines of data, verbatim so they fit replace_data()."""
     if not row["data"]:
         return f"Error: id={row['id']} has no data"
     all_lines = split_lines(row["data"])
