@@ -12,22 +12,42 @@ def fmt_date(ts: str | None) -> str:
 MATCH_LINES_SHOWN = 3
 
 
-def data_lines(marked: str | None) -> list[str]:
-    """Where a search result matched inside `data`: its size, then the matching line
-    numbers. `marked` is the data field with queries.MATCH_START before each match.
-    Empty if there is no data; size only if the match is in another field."""
-    if not marked:
-        return []
-    size = len(marked) - marked.count(queries.MATCH_START) - marked.count(queries.MATCH_END)
-    lines = split_lines(marked)
-    matching = [n for n, line in enumerate(lines, start=1) if queries.MATCH_START in line]
-    out = [f"data: {size} chars, {len(lines)} lines"]
-    if matching:
-        shown = ", ".join(str(n) for n in matching[:MATCH_LINES_SHOWN])
-        hidden = len(matching) - MATCH_LINES_SHOWN
-        more = f" (+{hidden} more)" if hidden > 0 else ""
-        out.append(f"data lines: {shown}{more}")
-    return out
+def _data_size(data: str | None) -> str:
+    if not data:
+        return "data: empty"
+    count = len(split_lines(data))
+    return f"data: {count} line{'s' if count != 1 else ''}, {len(data)} chars"
+
+
+def entry_name(row) -> str:
+    """How an entry is named everywhere: id first, then its address."""
+    return f"id={row['id']} | {row['ns']}/{row['key']}"
+
+
+def entry_header(row) -> str:
+    """The two lines that introduce an entry in list, search and get."""
+    when = deleted_mark(row) or f"updated {fmt_date(row['updated_at'])}"
+    return (
+        f"{entry_name(row)} | {when} | {_data_size(row['data'])}\n"
+        f"  title: {row['title']}"
+    )
+
+
+def matched_in(row) -> str:
+    """Which fields of a search result matched, with the line numbers inside data."""
+    fields = [name for name in ("title", "description", "tags") if row[f"in_{name}"]]
+    if row["marked"]:
+        numbers = [
+            str(n)
+            for n, line in enumerate(split_lines(row["marked"]), start=1)
+            if queries.MATCH_START in line
+        ]
+        if numbers:
+            noun = "line" if len(numbers) == 1 else "lines"
+            hidden = len(numbers) - MATCH_LINES_SHOWN
+            more = f" +{hidden} more" if hidden > 0 else ""
+            fields.append(f"data ({noun} {', '.join(numbers[:MATCH_LINES_SHOWN])}{more})")
+    return ", ".join(fields)
 
 
 def deleted_mark(row) -> str:
@@ -38,12 +58,18 @@ def restore_call(id: int) -> str:
     return f"restore(id={id})"
 
 
-def hidden_deleted_hint(rows, live: int, deleted: int) -> str:
-    """For a page with more results after it: say where the deleted ones are, if none
-    made it onto this page."""
-    if not deleted or any(r["deleted_at"] for r in rows):
-        return ""
-    return f" — {deleted} deleted, at offset={live}"
+def page_footer(rows, offset: int, live: int, deleted: int) -> str:
+    """Last line of a page: what is shown out of how many, how to get the next page, and
+    where the deleted ones are if none made it onto this one."""
+    total = live + deleted
+    end = offset + len(rows)
+    shown = f"{offset + 1}-{end} of {total}"
+    if end >= total:
+        return f"({shown})" if offset else f"({total} total)"
+    footer = f"({shown} — next page: offset={end})"
+    if deleted and not any(r["deleted_at"] for r in rows):
+        footer += f" — {deleted} deleted, at offset={live}"
+    return footer
 
 
 def error_text(e: Exception) -> str:
@@ -54,10 +80,10 @@ def error_text(e: Exception) -> str:
     if isinstance(e, queries.EntryClash):
         if e.deleted:
             return (
-                f"Error: {e.ns}/{e.key} belongs to a deleted entry (id={e.id}) — "
+                f"Error: id={e.id} | {e.ns}/{e.key} is taken by a deleted entry — "
                 f"restore it with {restore_call(e.id)}, then update it"
             )
-        return f"Error: {e.ns}/{e.key} already exists (id={e.id}) — pass id={e.id} to update it"
+        return f"Error: id={e.id} | {e.ns}/{e.key} already exists — pass id={e.id} to update it"
     return f"Error: {e}"
 
 
@@ -74,14 +100,15 @@ RECENT_RELATION_LIMIT = 10
 
 
 def relation_lines(rows) -> str:
+    """One sentence per relation, read left to right; "this" is the entry asked about."""
     lines = []
     for r in rows:
-        arrow = "-->" if r["direction"] == "outgoing" else "<--"
-        other_id = r["to_id"] if r["direction"] == "outgoing" else r["from_id"]
-        when = deleted_mark(r) or f"(updated: {fmt_date(r['updated_at'])})"
-        lines.append(
-            f"  [{r['rel']}] {arrow} id={other_id} | {r['ns']}/{r['key']} — {r['title']}  {when}"
-        )
+        outgoing = r["direction"] == "outgoing"
+        other = entry_name({**dict(r), "id": r["to_id"] if outgoing else r["from_id"]})
+        other += f" — {r['title']}"
+        if r["deleted_at"]:
+            other += f"  {deleted_mark(r)}"
+        lines.append(f"  this {r['rel']} {other}" if outgoing else f"  {other}: {r['rel']} this")
     return "\n".join(lines)
 
 

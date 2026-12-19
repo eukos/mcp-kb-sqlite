@@ -150,7 +150,8 @@ def _update_sets(ns, key, title, description, tags, data) -> tuple[list[str], li
 def update_entry(id, ns, key, title, description, tags, data) -> dict:
     """Patch-update an entry. Raises ValueError for invalid input, EntryNotFound if id
     doesn't exist, EntryDeleted, EntryClash if renaming (ns, key) collides with another entry.
-    Returns {'id', 'ns', 'key', 'changed': [col, ...]} plus the keys from _write()."""
+    Returns {'id', 'ns', 'key', 'changed': [col, ...]} plus the keys from _write().
+    'changed' lists only columns that get a new value; if none does, nothing is written."""
     if "" in (ns, key, title):
         raise ValueError("ns, key, and title cannot be cleared")
     sets, params = _update_sets(ns, key, title, description, tags, data)
@@ -163,12 +164,18 @@ def update_entry(id, ns, key, title, description, tags, data) -> dict:
         new_key = key if key is not None else row["key"]
         if (new_ns, new_key) != (row["ns"], row["key"]):
             _raise_if_taken(conn, new_ns, new_key)
+        current = conn.execute(
+            "SELECT ns, key, title, description, tags, data FROM entries WHERE id = ?", (id,)
+        ).fetchone()
+        columns = [s.split(" = ")[0] for s in sets]
+        changed = [col for col, val in zip(columns, params) if current[col] != val]
+        if not changed:
+            return {"id": id, "ns": new_ns, "key": new_key, "changed": []}
         # SET clause interpolates only the literal column names from _update_sets(); every
         # caller-supplied value is bound as a parameter. updated_at is set by the
         # entries_au trigger, not here.
         sql = f"UPDATE entries SET {', '.join(sets)} WHERE id = ?"
         effect = _write(conn, id, sql, [*params, id])
-    changed = [s.split(" = ")[0] for s in sets]
     return {"id": id, "ns": new_ns, "key": new_key, "changed": changed, **effect}
 
 
@@ -187,7 +194,9 @@ def restore_entry(id: int, revision: int | None = None) -> dict:
         if revision == current and not undeleted:
             raise ValueError(f"revision {revision} is already the current one")
         if revision is None and not undeleted:
-            raise ValueError(f"id={id} is not deleted — pass revision=N to undo edits")
+            raise ValueError(
+                f"id={id} is not deleted — to undo edits: restore(id={id}, revision=N)"
+            )
         if revision is not None and revision != current:
             old = conn.execute(
                 "SELECT title, description, tags, data FROM entry_revisions "
@@ -247,8 +256,10 @@ MATCH_START, MATCH_END = "\x02", "\x03"
 
 
 def search_entries(query: str, ns: str | None, limit: int, offset: int) -> list[sqlite3.Row]:
-    """Matches by relevance; deleted entries come after all live ones. Besides the snippet,
-    returns `marked`: the whole data field with MATCH_START/MATCH_END around each match."""
+    """Matches by relevance; deleted entries come after all live ones. Besides the entry,
+    returns in_title/in_description/in_tags (did that field match), `marked` (the whole data
+    field with MATCH_START/MATCH_END around each match) and `snip`, an excerpt of the first
+    of data, description, tags that matched (NULL if only the title did)."""
     params = {
         "query": _quote_fts_query(query),
         "limit": limit,
@@ -259,9 +270,19 @@ def search_entries(query: str, ns: str | None, limit: int, offset: int) -> list[
     with get_conn() as conn:
         return conn.execute(
             """
-            SELECT e.id, e.ns, e.key, e.title, e.updated_at, e.deleted_at,
-                   snippet(entries_fts, -1, '**', '**', '...', 20) AS snip,
-                   highlight(entries_fts, 3, :start, :end) AS marked
+            SELECT e.id, e.ns, e.key, e.title, e.data, e.updated_at, e.deleted_at,
+                   instr(highlight(entries_fts, 0, :start, :end), :start) > 0 AS in_title,
+                   instr(highlight(entries_fts, 1, :start, :end), :start) > 0 AS in_description,
+                   instr(highlight(entries_fts, 2, :start, :end), :start) > 0 AS in_tags,
+                   highlight(entries_fts, 3, :start, :end) AS marked,
+                   CASE
+                       WHEN instr(highlight(entries_fts, 3, :start, :end), :start) > 0
+                           THEN snippet(entries_fts, 3, '**', '**', '...', 20)
+                       WHEN instr(highlight(entries_fts, 1, :start, :end), :start) > 0
+                           THEN snippet(entries_fts, 1, '**', '**', '...', 20)
+                       WHEN instr(highlight(entries_fts, 2, :start, :end), :start) > 0
+                           THEN snippet(entries_fts, 2, '**', '**', '...', 20)
+                   END AS snip
             FROM entries_fts
             JOIN entries e ON e.id = entries_fts.rowid
             WHERE entries_fts MATCH :query
@@ -299,7 +320,7 @@ def list_entries(ns: str | None, limit: int, offset: int) -> tuple[list[sqlite3.
         ).fetchone()[0]
         rows = conn.execute(
             """
-            SELECT e.id, e.ns, e.key, e.title, e.updated_at, e.deleted_at
+            SELECT e.id, e.ns, e.key, e.title, e.data, e.updated_at, e.deleted_at
             FROM entries e
             WHERE :ns IS NULL OR e.ns = :ns OR e.ns LIKE :ns_prefix
             ORDER BY e.deleted_at IS NOT NULL, e.updated_at DESC
@@ -334,28 +355,28 @@ def list_namespaces() -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def add_relation(from_id: int, to_id: int, rel: str) -> None:
-    """Raises EntryNotFound (with the first missing id) if either endpoint doesn't exist,
+def add_relation(from_id: int, to_id: int, rel: str) -> bool:
+    """False if that relation already exists. Raises ValueError for an entry related to
+    itself, EntryNotFound (with the first missing id) if either endpoint doesn't exist,
     EntryDeleted if either is deleted."""
+    if from_id == to_id:
+        raise ValueError("cannot relate an entry to itself")
     with get_conn() as conn:
         for id in sorted({from_id, to_id}):
             _find_live(conn, id)
-        conn.execute(
+        cur = conn.execute(
             "INSERT OR IGNORE INTO relations(from_id, to_id, rel) VALUES (?, ?, ?)",
             (from_id, to_id, rel),
         )
+        return cur.rowcount > 0
 
 
 def remove_relation(from_id: int, to_id: int) -> int:
     """Returns the number of relation rows removed (both directions).
-    Raises EntryDeleted if either entry is deleted."""
+    Raises EntryNotFound, or EntryDeleted if either entry is deleted."""
     with get_conn() as conn:
-        deleted = conn.execute(
-            "SELECT id FROM entries WHERE id IN (?, ?) AND deleted_at IS NOT NULL",
-            (from_id, to_id),
-        ).fetchone()
-        if deleted:
-            raise EntryDeleted(deleted["id"])
+        for id in sorted({from_id, to_id}):
+            _find_live(conn, id)
         cur = conn.execute(
             "DELETE FROM relations WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?)",
             (from_id, to_id, to_id, from_id),
@@ -411,7 +432,8 @@ def replace_entry(id: int, old_string: str, new_string: str, replace_all: bool =
     """Targeted substring replacement within an entry's `data` field.
     Raises EntryNotFound if id doesn't exist, EntryDeleted if it's deleted, ValueError if old_string is empty,
     not found in data, or matches more than once and replace_all is False.
-    Returns {'id', 'ns', 'key'} plus the keys from _write()."""
+    Returns {'id', 'ns', 'key', 'matches'} plus the keys from _write(); if the replacement
+    leaves data as it was, nothing is written and those keys are absent."""
     if not old_string:
         raise ValueError("old_string must not be empty")
     with get_conn() as conn:
@@ -430,8 +452,11 @@ def replace_entry(id: int, old_string: str, new_string: str, replace_all: bool =
                 "or include more surrounding context to match a single occurrence"
             )
         new_data = data.replace(old_string, new_string, -1 if replace_all else 1)
+        result = {"id": id, "ns": row["ns"], "key": row["key"], "matches": count}
+        if new_data == data:
+            return result
         effect = _write(conn, id, "UPDATE entries SET data = ? WHERE id = ?", [new_data, id])
-    return {"id": id, "ns": row["ns"], "key": row["key"], **effect}
+    return {**result, **effect}
 
 
 def delete_entry(id: int) -> dict:

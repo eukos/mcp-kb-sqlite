@@ -4,7 +4,7 @@ from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
 from mcp_kb_sqlite.tools._format import (
     RECENT_RELATION_LIMIT,
-    deleted_mark,
+    entry_header,
     fmt_date,
     relation_lines,
     restore_call,
@@ -41,7 +41,7 @@ def _recent_relations_block(id: int) -> str:
     return f"\n{header}\n{relation_lines(rels)}"
 
 
-def _excerpt(row, lines: str, deleted_str: str) -> str:
+def _excerpt(row, lines: str, header: str) -> str:
     """A short header and the requested lines of data, verbatim so they fit replace_data()."""
     if not row["data"]:
         return f"Error: id={row['id']} has no data"
@@ -52,10 +52,32 @@ def _excerpt(row, lines: str, deleted_str: str) -> str:
         return f"Error: {e}"
     body = "\n".join(all_lines[first - 1:last])
     return (
-        f"{deleted_str}"
-        f"id={row['id']} | {row['ns']}/{row['key']}  {_revision_label(row)}"
-        f"  lines {first}-{last} of {len(all_lines)}\n\n--- data ---\n{body}"
+        f"{header}\n  {_revision_label(row)}, showing lines {first}-{last} of {len(all_lines)}"
+        f"\n\n--- data ---\n{body}"
     )
+
+
+def _full(row, header: str, lines: str | None) -> str:
+    """Everything about the entry. Large data is outlined unless lines is "all"."""
+    out = header
+    entry_id = row["id"]
+    if row["description"]:
+        out += f"\n  description: {row['description']}"
+    if row["tags"] and (tags := json.loads(row["tags"])):
+        out += f"\n  tags: {', '.join(tags)}"
+    out += f"\n  created: {fmt_date(row['created_at'])}, {_revision_label(row)}"
+    # Relations aren't versioned, so they'd be misleading next to an old state.
+    if row["revision"] == row["current_revision"]:
+        out += _recent_relations_block(entry_id)
+    data = row["data"]
+    if not data:
+        return out
+    if lines is None and len(data) > FULL_DATA_LIMIT:
+        return (
+            f"{out}\n\ndata not shown (over {FULL_DATA_LIMIT} chars). "
+            f'Read: get(id={entry_id}, lines="1-20") or get(id={entry_id}, lines="all")\n{outline(data)}'
+        )
+    return f"{out}\n\n--- data ---\n{data}"
 
 
 @mcp.tool()
@@ -69,31 +91,10 @@ def get(id: int, lines: str | None = None, revision: int | None = None) -> str:
         return f"Error: {e}"
     if not row:
         return f"Not found: id={id}"
-    deleted_str = (
-        f"{deleted_mark(row)} restore with {restore_call(id)}\n" if row["deleted_at"] else ""
-    )
+    header = entry_header(row)
+    if row["deleted_at"]:
+        header += f"\n  restore with: {restore_call(id)}"
     if lines is not None and lines != "all":
-        return _excerpt(row, lines, deleted_str)
+        return _excerpt(row, lines, header)
 
-    tags = json.loads(row["tags"]) if row["tags"] else []
-    tags_str = f"  tags={tags}" if tags else ""
-    desc_str = f"\n{row['description']}" if row["description"] else ""
-    data = row["data"] or ""
-    count_str = f", {len(split_lines(data))} lines" if data else ""
-    out = (
-        f"{deleted_str}"
-        f"id={row['id']} | {row['ns']}/{row['key']}  {_revision_label(row)}{tags_str}"
-        f"  created: {fmt_date(row['created_at'])}  updated: {fmt_date(row['updated_at'])}\n"
-        f"{row['title']}{desc_str}\n"
-        f"data: {len(data)} chars{count_str}"
-    )
-    # Relations aren't versioned, so they'd be misleading next to an old state.
-    if row["revision"] == row["current_revision"]:
-        out += _recent_relations_block(id)
-    if not data:
-        return out
-    if lines is None and len(data) > FULL_DATA_LIMIT:
-        return (
-            f'{out}\n\ndata not shown: pass lines="from-to" or lines="all"\n{outline(data)}'
-        )
-    return f"{out}\n\n--- data ---\n{data}"
+    return _full(row, header, lines)

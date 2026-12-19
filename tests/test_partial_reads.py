@@ -1,9 +1,13 @@
+from datetime import datetime, timezone
+
 import pytest
 
 import mcp_kb_sqlite.db as db_module
 from mcp_kb_sqlite.db import init_db
 from mcp_kb_sqlite.server import delete, get, save, search
 from mcp_kb_sqlite.tools._outline import FULL_DATA_LIMIT, outline
+
+TODAY = datetime.now(timezone.utc).date().isoformat()
 
 FILLER = "x" * FULL_DATA_LIMIT
 DOC = f"""intro
@@ -33,7 +37,7 @@ def test_large_entry_comes_as_table_of_contents():
     _entry(DOC)
     result = get(1)
     assert FILLER not in result
-    assert f"data: {len(DOC)} chars, 9 lines" in result
+    assert f"data: 9 lines, {len(DOC)} chars" in result
     assert result.endswith(
         "contents:\n  1-1  (before the first heading)\n  2-7  # Top\n    6-7  ## Child\n  8-9  # Next"
     )
@@ -58,7 +62,8 @@ def test_lines_all_returns_everything():
 def test_lines_returns_that_range_verbatim(lines, span, body):
     _entry(DOC)
     assert get(1, lines=lines) == (
-        f"id=1 | proj/a  revision: 1  lines {span} of 9\n\n--- data ---\n{body}"
+        f"id=1 | proj/a | updated {TODAY} | data: 9 lines, {len(DOC)} chars\n"
+        f"  title: Title\n  revision: 1, showing lines {span} of 9\n\n--- data ---\n{body}"
     )
 
 
@@ -78,14 +83,14 @@ def test_lines_of_old_revision_and_deleted_entry():
     save(id=1, data="changed")
     delete(1)
     result = get(1, lines="2", revision=1)
-    assert result.startswith("[DELETED ")
-    assert "revision: 1 (OLD, current: 2)  lines 2-2 of 2" in result
+    assert "| [DELETED " in result.split("\n")[0]
+    assert "revision: 1 (OLD, current: 2), showing lines 2-2 of 2" in result
     assert result.endswith("--- data ---\ntwo")
 
 
 def test_line_numbers_from_search_address_the_same_line_in_get():
     _entry("a\r\nb\x0cc\u2028d\nneedle here\n")
-    assert "data lines: 3" in search("needle")
+    assert "data (line 3)" in search("needle")
     assert get(1, lines="3").endswith("--- data ---\nneedle here")
 
 

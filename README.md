@@ -88,17 +88,17 @@ the SKILL.md text and appends whatever you typed after the command.
 
 ## Tools
 
-| Tool                                                       | Purpose                                                                                                                                            |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `save(id?, ns?, key?, title?, description?, tags?, data?)` | Create or update an entry — see below                                                                                                              |
-| `replace(id, old_string, new_string, replace_all=False)`   | Targeted edit to an entry's `data` — see below                                                                                                     |
-| `get(id, lines=None, revision=None)`                       | Fetch one entry with its data; large data comes as a table of contents — see below. Shows up to 10 recent relations                                |
-| `search(query, ns?, limit=10, offset=0)`                   | FTS5/BM25 over title + description + tags + data                                                                                                   |
-| `list(ns?, limit=20, offset=0)`                            | Entries by recency, metadata only                                                                                                                  |
-| `list_namespaces()`                                        | Namespaces with entry counts and last-updated date                                                                                                 |
-| `relate(from_id, to_id, rel?)`                             | Link two entries; omit `rel` to remove all links between them                                                                                      |
-| `get_relations(id)`                                        | Links in both directions                                                                                                                           |
-| `delete(id)`                                               | Remove an entry (cascades to its relations)                                                                                                        |
+| Tool                                                       | Purpose                                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `save(id?, ns?, key?, title?, description?, tags?, data?)` | Create or update an entry — see below                                                                               |
+| `replace(id, old_string, new_string, replace_all=False)`   | Targeted edit to an entry's `data` — see below                                                                      |
+| `get(id, lines=None, revision=None)`                       | Fetch one entry with its data; large data comes as a table of contents — see below. Shows up to 10 recent relations |
+| `search(query, ns?, limit=10, offset=0)`                   | FTS5/BM25 over title + description + tags + data                                                                    |
+| `list(ns?, limit=20, offset=0)`                            | Entries by recency, metadata only                                                                                   |
+| `list_namespaces()`                                        | Namespaces with entry counts and last-updated date                                                                  |
+| `relate(from_id, to_id, rel?)`                             | Link two entries; omit `rel` to remove all links between them                                                       |
+| `get_relations(id)`                                        | Links in both directions                                                                                            |
+| `delete(id)`                                               | Remove an entry (cascades to its relations)                                                                         |
 
 Entries are addressed by `ns` (namespace, e.g. `project/subsystem`) plus `key` (a slug unique within the
 namespace). `ns` filters are prefix matches, so `ns="project"` covers every subsystem under it.

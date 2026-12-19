@@ -1,11 +1,6 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import (
-    data_lines,
-    deleted_mark,
-    fmt_date,
-    hidden_deleted_hint,
-)
+from mcp_kb_sqlite.tools._format import entry_header, matched_in, page_footer
 
 
 @mcp.tool()
@@ -26,20 +21,19 @@ def search(
         return f"Search failed: {type(e).__name__}: {e}"
 
     if not rows:
-        return "No results."
+        total = sum(queries.count_search_matches(query, ns)) if offset else 0
+        return f"No results at offset={offset} — {total} total" if total else "No results."
+    live, deleted = queries.count_search_matches(query, ns)
 
-    lines = []
+    first = rows[0]["id"]
+    lines = [
+        f"Best match first. Whole entry: get(id={first}). "
+        f'Only some lines, any range: get(id={first}, lines="1-20")'
+    ]
     for r in rows:
-        when = deleted_mark(r) or f"updated: {fmt_date(r['updated_at'])}"
-        lines.append(f"id={r['id']} | {r['ns']}/{r['key']}  {when}")
-        lines.append(f"  {r['title']}")
+        lines.append(entry_header(r))
+        lines.append(f"  matched in: {matched_in(r)}")
         if r["snip"]:
-            lines.append(f"  {r['snip']}")
-        lines.extend(f"  {line}" for line in data_lines(r["marked"]))
-    # A full page may be hiding deleted matches further down.
-    if len(rows) == limit and not any(r["deleted_at"] for r in rows):
-        live, deleted = queries.count_search_matches(query, ns)
-        if deleted:
-            hint = hidden_deleted_hint(rows, live, deleted)
-            lines.append(f"({offset + len(rows)} of {live + deleted}){hint}")
+            lines.append(f"  snippet: {' '.join(r['snip'].split())}")
+    lines.append(page_footer(rows, offset, live, deleted))
     return "\n".join(lines)

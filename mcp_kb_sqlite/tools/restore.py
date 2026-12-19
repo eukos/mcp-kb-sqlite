@@ -1,6 +1,11 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import WRITE_ERRORS, change_note, error_text
+from mcp_kb_sqlite.tools._format import (
+    WRITE_ERRORS,
+    change_note,
+    entry_name,
+    error_text,
+)
 
 
 @mcp.tool()
@@ -13,7 +18,7 @@ def restore(id: int, revision: int | None = None) -> str:
         result = queries.restore_entry(id, revision)
     except WRITE_ERRORS as e:
         return error_text(e)
-    name = f"{result['ns']}/{result['key']} (id={id})"
+    name = entry_name(result)
     if revision is None:
         return f"Undeleted: {name}"
     action = "Undeleted and restored" if result["undeleted"] else "Restored"

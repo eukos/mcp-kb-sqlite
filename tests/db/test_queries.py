@@ -139,7 +139,7 @@ def test_search_entries_matches_data_field():
 
 
 @pytest.mark.parametrize("term, snippet", [
-    ("alpha", "**alpha** title"),
+    ("alpha", None),
     ("beta", "**beta** description"),
     ("gamma", '["**gamma**"]'),
     ("delta", "**delta** payload"),
@@ -319,6 +319,7 @@ def test_replace_entry_replaces_single_match():
         "id": 1,
         "ns": "proj",
         "key": "a",
+        "matches": 1,
         "data_before": 11,
         "data_after": 11,
         "saved_revision": 1,

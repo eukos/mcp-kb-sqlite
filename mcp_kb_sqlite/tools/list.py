@@ -1,6 +1,6 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import deleted_mark, fmt_date, hidden_deleted_hint
+from mcp_kb_sqlite.tools._format import entry_header, fmt_date, page_footer
 
 
 @mcp.tool()
@@ -15,20 +15,14 @@ def list(
     rows, total = queries.list_entries(ns, limit, offset)
 
     if not rows:
+        if total:
+            return f"No entries at offset={offset} — {total} total"
         return "No entries found."
 
-    lines = [
-        f"id={r['id']} | {r['ns']}/{r['key']} | {r['title']} | "
-        f"{deleted_mark(r) or fmt_date(r['updated_at'])}"
-        for r in rows
-    ]
-    shown_end = offset + len(rows)
-    if total > shown_end:
-        deleted = queries.count_deleted(ns)
-        hint = hidden_deleted_hint(rows, total - deleted, deleted)
-        lines.append(f"({shown_end} of {total} — use offset={shown_end} for more){hint}")
-    else:
-        lines.append(f"({total} total)")
+    lines = [f"Most recently updated first. Open an entry: get(id={rows[0]['id']})"]
+    lines += [entry_header(r) for r in rows]
+    deleted = queries.count_deleted(ns)
+    lines.append(page_footer(rows, offset, total - deleted, deleted))
     return "\n".join(lines)
 
 
@@ -41,13 +35,19 @@ def list_namespaces() -> str:
     if not rows:
         return "No namespaces found."
 
-    lines = []
+    total = sum(r["cnt"] for r in rows)
+    total_deleted = sum(r["deleted"] for r in rows)
+    deleted_total = f", +{total_deleted} deleted" if total_deleted else ""
+    lines = [
+        f"namespaces: {len(rows)}, entries: {total}{deleted_total}. "
+        "Each line: ns (entries in exactly this ns) last change.",
+        'ns= in search/list also includes sub-namespaces: ns="a" covers a/*.',
+    ]
     prev_top = None
     for r in rows:
         top = r["ns"].split("/")[0]
         if top != prev_top:
-            if prev_top is not None:
-                lines.append("")
+            lines.append("")
             prev_top = top
         deleted = f", +{r['deleted']} deleted" if r["deleted"] else ""
         lines.append(f"{r['ns']} ({r['cnt']}{deleted}) {fmt_date(r['last_updated'])}")

@@ -1,18 +1,25 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import WRITE_ERRORS, change_note, error_text
+from mcp_kb_sqlite.tools._format import (
+    WRITE_ERRORS,
+    change_note,
+    entry_name,
+    error_text,
+)
 
 
 def _create(*fields) -> str:
     result = queries.create_entry(*fields)
-    return f"Created: {result['ns']}/{result['key']} (id={result['id']})"
+    return f"Created: {entry_name(result)}"
 
 
 def _update(id: int, *fields) -> str:
     result = queries.update_entry(id, *fields)
+    if not result["changed"]:
+        return f"Unchanged: {entry_name(result)} — same content"
     changed = ", ".join(result["changed"])
     note = change_note(result, "data" in result["changed"])
-    return f"Updated: {result['ns']}/{result['key']} (id={result['id']}) — fields: {changed}{note}"
+    return f"Updated: {entry_name(result)} — fields: {changed}{note}"
 
 
 @mcp.tool()

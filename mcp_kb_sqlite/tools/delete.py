@@ -1,6 +1,11 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import error_text, fmt_date, restore_call
+from mcp_kb_sqlite.tools._format import (
+    entry_name,
+    error_text,
+    fmt_date,
+    restore_call,
+)
 
 
 @mcp.tool()
@@ -11,7 +16,7 @@ def delete(id: int) -> str:
         result = queries.delete_entry(id)
     except queries.EntryNotFound as e:
         return error_text(e)
-    name = f"{result['ns']}/{result['key']} (id={id})"
+    name = entry_name(result)
     if result["deleted_at"]:
         return (
             f"Already deleted on {fmt_date(result['deleted_at'])}: {name}. "
