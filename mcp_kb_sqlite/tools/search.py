@@ -1,6 +1,11 @@
 from mcp_kb_sqlite.app import mcp
 from mcp_kb_sqlite.db import queries
-from mcp_kb_sqlite.tools._format import deleted_mark, fmt_date, hidden_deleted_hint
+from mcp_kb_sqlite.tools._format import (
+    data_lines,
+    deleted_mark,
+    fmt_date,
+    hidden_deleted_hint,
+)
 
 
 @mcp.tool()
@@ -30,6 +35,7 @@ def search(
         lines.append(f"  {r['title']}")
         if r["snip"]:
             lines.append(f"  {r['snip']}")
+        lines.extend(f"  {line}" for line in data_lines(r["marked"]))
     # A full page may be hiding deleted matches further down.
     if len(rows) == limit and not any(r["deleted_at"] for r in rows):
         live, deleted = queries.count_search_matches(query, ns)

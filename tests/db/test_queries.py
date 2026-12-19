@@ -138,6 +138,18 @@ def test_search_entries_matches_data_field():
     assert [r["id"] for r in rows] == [1]
 
 
+@pytest.mark.parametrize("term, snippet", [
+    ("alpha", "**alpha** title"),
+    ("beta", "**beta** description"),
+    ("gamma", '["**gamma**"]'),
+    ("delta", "**delta** payload"),
+])
+def test_search_entries_snippet_comes_from_matching_column(term, snippet):
+    queries.create_entry("proj", "k1", "alpha title", "beta description", ["gamma"], "delta payload")
+    rows = queries.search_entries(term, None, 10, 0)
+    assert rows[0]["snip"] == snippet
+
+
 @pytest.mark.parametrize("raw, quoted", [
     ("read-only", '"read-only"'),
     ("127.0.0.1", '"127.0.0.1"'),

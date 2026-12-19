@@ -189,7 +189,7 @@ def test_search_no_results():
 
 def test_search_formats_rows():
     rows = [
-        {"id": 1, "ns": "proj/a", "key": "k1", "title": "Title", "updated_at": "2026-08-28", "snip": "**hit**", "deleted_at": None},
+        {"id": 1, "ns": "proj/a", "key": "k1", "title": "Title", "updated_at": "2026-08-28", "snip": "**hit**", "marked": None, "deleted_at": None},
     ]
     with patch("mcp_kb_sqlite.server.queries.search_entries", return_value=rows):
         result = search("hit")
@@ -208,6 +208,22 @@ def test_search_error_is_returned_as_is_instead_of_raised():
     with patch("mcp_kb_sqlite.server.queries.search_entries", side_effect=err):
         result = search("q")
     assert result == 'Search failed: OperationalError: fts5: syntax error near "("'
+
+
+@pytest.mark.parametrize("data, expected", [
+    ("one\nneedle\nthree\n", ["  data: 17 chars, 3 lines", "  data lines: 2"]),
+    ("needle needle", ["  data: 13 chars, 1 lines", "  data lines: 1"]),
+    ("needle\n" * 5, ["  data: 35 chars, 5 lines", "  data lines: 1, 2, 3 (+2 more)"]),
+    ("nothing here", ["  data: 12 chars, 1 lines"]),
+    (None, []),
+])
+def test_search_reports_data_size_and_matching_lines(data, expected, monkeypatch, tmp_path):
+    monkeypatch.setattr(db_module, "_db_path", None)
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "kb.db"))
+    init_db()
+    save(ns="proj", key="a", title="needle", data=data)
+    result = search("needle").splitlines()
+    assert [line for line in result if line.startswith("  data")] == expected
 
 
 # ---------- list ----------

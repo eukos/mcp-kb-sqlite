@@ -7,6 +7,28 @@ def fmt_date(ts: str | None) -> str:
     return ts[:10] if ts else "?"
 
 
+# How many matching line numbers a search result names before summarizing the rest.
+MATCH_LINES_SHOWN = 3
+
+
+def data_lines(marked: str | None) -> list[str]:
+    """Where a search result matched inside `data`: its size, then the matching line
+    numbers. `marked` is the data field with queries.MATCH_START before each match.
+    Empty if there is no data; size only if the match is in another field."""
+    if not marked:
+        return []
+    size = len(marked) - marked.count(queries.MATCH_START) - marked.count(queries.MATCH_END)
+    lines = marked.removesuffix("\n").split("\n")
+    matching = [n for n, line in enumerate(lines, start=1) if queries.MATCH_START in line]
+    out = [f"data: {size} chars, {len(lines)} lines"]
+    if matching:
+        shown = ", ".join(str(n) for n in matching[:MATCH_LINES_SHOWN])
+        hidden = len(matching) - MATCH_LINES_SHOWN
+        more = f" (+{hidden} more)" if hidden > 0 else ""
+        out.append(f"data lines: {shown}{more}")
+    return out
+
+
 def deleted_mark(row) -> str:
     return f"[DELETED {fmt_date(row['deleted_at'])}]" if row["deleted_at"] else ""
 

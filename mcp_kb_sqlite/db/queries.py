@@ -242,14 +242,26 @@ def _quote_fts_query(query: str) -> str:
     return _FTS_COMPOUND.sub(lambda m: m.group(1) or f'"{m.group(2)}"', query)
 
 
+# Wraps each match in the highlighted copy of `data` that search_entries() returns.
+MATCH_START, MATCH_END = "\x02", "\x03"
+
+
 def search_entries(query: str, ns: str | None, limit: int, offset: int) -> list[sqlite3.Row]:
-    """Matches by relevance; deleted entries come after all live ones."""
-    params = {"query": _quote_fts_query(query), "limit": limit, "offset": offset}
+    """Matches by relevance; deleted entries come after all live ones. Besides the snippet,
+    returns `marked`: the whole data field with MATCH_START/MATCH_END around each match."""
+    params = {
+        "query": _quote_fts_query(query),
+        "limit": limit,
+        "offset": offset,
+        "start": MATCH_START,
+        "end": MATCH_END,
+    }
     with get_conn() as conn:
         return conn.execute(
             """
             SELECT e.id, e.ns, e.key, e.title, e.updated_at, e.deleted_at,
-                   snippet(entries_fts, 1, '**', '**', '...', 20) AS snip
+                   snippet(entries_fts, -1, '**', '**', '...', 20) AS snip,
+                   highlight(entries_fts, 3, :start, :end) AS marked
             FROM entries_fts
             JOIN entries e ON e.id = entries_fts.rowid
             WHERE entries_fts MATCH :query
