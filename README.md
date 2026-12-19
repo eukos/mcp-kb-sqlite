@@ -92,7 +92,7 @@ the SKILL.md text and appends whatever you typed after the command.
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `save(id?, ns?, key?, title?, description?, tags?, data?)` | Create or update an entry — see below                                                                                                              |
 | `replace(id, old_string, new_string, replace_all=False)`   | Targeted edit to an entry's `data` — see below                                                                                                     |
-| `get(id, include_data=False)`                              | Fetch one entry; `include_data=True` returns the payload. Also shows up to 10 most recently added relations — use `get_relations` for the full set |
+| `get(id, lines=None, revision=None)`                       | Fetch one entry with its data; large data comes as a table of contents — see below. Shows up to 10 recent relations                                |
 | `search(query, ns?, limit=10, offset=0)`                   | FTS5/BM25 over title + description + tags + data                                                                                                   |
 | `list(ns?, limit=20, offset=0)`                            | Entries by recency, metadata only                                                                                                                  |
 | `list_namespaces()`                                        | Namespaces with entry counts and last-updated date                                                                                                 |
@@ -105,6 +105,18 @@ namespace). `ns` filters are prefix matches, so `ns="project"` covers every subs
 
 `title`, `description`, `tags`, and `data` are all FTS-indexed — `search` matches against the full
 entry, including its payload, not just the summary fields.
+
+### `get`: reading large entries
+
+`get(id)` returns the whole `data` up to 5000 characters. Above that it returns a table of contents built
+from the markdown headings, with the line range of each section (or the first lines, if there are no headings):
+
+```python
+get(id=42, lines="47-77")  # just these lines, verbatim, usable as replace()'s old_string
+get(id=42, lines="all")    # everything, whatever the size
+```
+
+`search` results show the size of `data` and the numbers of the matching lines, to pass as `lines`.
 
 ### `save`: create vs. update
 

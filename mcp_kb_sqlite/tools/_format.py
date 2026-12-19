@@ -1,6 +1,7 @@
 """Text formatting shared by the tools."""
 
 from mcp_kb_sqlite.db import queries
+from mcp_kb_sqlite.tools._outline import split_lines
 
 
 def fmt_date(ts: str | None) -> str:
@@ -18,7 +19,7 @@ def data_lines(marked: str | None) -> list[str]:
     if not marked:
         return []
     size = len(marked) - marked.count(queries.MATCH_START) - marked.count(queries.MATCH_END)
-    lines = marked.removesuffix("\n").split("\n")
+    lines = split_lines(marked)
     matching = [n for n, line in enumerate(lines, start=1) if queries.MATCH_START in line]
     out = [f"data: {size} chars, {len(lines)} lines"]
     if matching:

@@ -84,15 +84,11 @@ def test_full_lifecycle():
     assert "auth-ui" in frontend_hits
     assert "auth-flow" not in frontend_hits
 
-    # 9. get() without include_data omits the payload; with it, includes it.
-    #    No relations yet, so no relations block either.
-    brief = get(1)
-    assert "detailed design notes" not in brief
-    assert "Auth flow overview" in brief
-    assert "relations" not in brief
-
-    full = get(1, include_data=True)
+    # 9. get() includes a small payload. No relations yet, so no relations block.
+    full = get(1)
+    assert "Auth flow overview" in full
     assert "detailed design notes" in full
+    assert "relations" not in full
 
     # 10. get() on a missing id.
     assert get(999) == "Not found: id=999"
@@ -103,7 +99,7 @@ def test_full_lifecycle():
         "Updated: proj/frontend/auth-ui (id=2) — fields: description; "
         "undo: restore(id=2, revision=1)"
     )
-    assert "error states" in get(2, include_data=False)
+    assert "error states" in get(2)
 
     # 12. relate() links the two entries.
     linked = relate(1, 2, rel="see_also")
@@ -133,7 +129,7 @@ def test_full_lifecycle():
     replaced = replace(1, "detailed design notes", "detailed design notes, revised")
     assert replaced.startswith("Replaced in: proj/backend/auth-flow (id=1); data: ")
     assert "undo: restore(id=1, revision=" in replaced
-    assert "revised" in get(1, include_data=True)
+    assert "revised" in get(1)
 
     # 16b. replace() on a missing old_string, and on an unmatched id, fail cleanly.
     assert replace(1, "nonexistent text", "x") == "Error: old_string not found in id=1"
@@ -170,16 +166,16 @@ def test_recover_wiped_then_deleted_entry_end_to_end():
     assert "data: 0 chars" in get(1)
 
     # Check the old state, then roll back to it.
-    assert get(1, include_data=True, revision=1).endswith("hard-won knowledge")
+    assert get(1, revision=1).endswith("hard-won knowledge")
     assert restore(1, revision=1).startswith("Restored revision 1 into: t/a")
-    assert get(1, include_data=True).endswith("hard-won knowledge")
+    assert get(1).endswith("hard-won knowledge")
 
     # Delete it, find it again by search, bring it back.
     assert "restore(id=1)" in delete(1)
     assert "t/a  [DELETED " in search("knowledge")
     assert restore(1) == "Undeleted: t/a (id=1)"
 
-    restored = get(1, include_data=True)
+    restored = get(1)
     assert "DELETED" not in restored
     assert "revision: 3 (earlier: 1-2)" in restored
     assert restored.endswith("hard-won knowledge")

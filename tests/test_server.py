@@ -113,22 +113,14 @@ _ROW = {
 }
 
 
-def test_get_formats_row_without_data_by_default():
+def test_get_formats_row():
     with patch("mcp_kb_sqlite.server.queries.get_entry", return_value=_ROW), patch(
         "mcp_kb_sqlite.server.queries.get_recent_relations", return_value=([], 0)
     ):
         result = get(1)
-    assert "payload" not in result
+    assert result.endswith("--- data ---\npayload")
     assert "tags=['x', 'y']" in result
     assert "Desc" in result
-
-
-def test_get_includes_data_when_requested():
-    with patch("mcp_kb_sqlite.server.queries.get_entry", return_value=_ROW), patch(
-        "mcp_kb_sqlite.server.queries.get_recent_relations", return_value=([], 0)
-    ):
-        result = get(1, include_data=True)
-    assert "payload" in result
 
 
 def test_get_omits_relations_block_when_none():
@@ -168,12 +160,12 @@ def test_get_caps_relations_and_hints_total():
 
 
 def test_get_places_relations_before_data_behind_a_marker():
-    # With include_data=True, relations must sit above a "--- data ---" marker, not
+    # Relations must sit above a "--- data ---" marker, not
     # dangling after the (possibly huge) payload where it could be mistaken for content.
     with patch("mcp_kb_sqlite.server.queries.get_entry", return_value=_ROW), patch(
         "mcp_kb_sqlite.server.queries.get_recent_relations", return_value=(_REL_ROWS, 2)
     ):
-        result = get(1, include_data=True)
+        result = get(1)
     relations_pos = result.index("relations (2):")
     marker_pos = result.index("--- data ---")
     payload_pos = result.index("payload")
@@ -404,7 +396,7 @@ def test_get_with_one_earlier_revision_names_just_it(edited_entry):
 
 
 def test_get_old_revision_returns_that_state(edited_entry):
-    result = get(1, revision=1, include_data=True)
+    result = get(1, revision=1)
     assert "revision: 1 (OLD, current: 3)" in result
     assert "Old title" in result
     assert "data: 8 chars" in result
@@ -412,10 +404,10 @@ def test_get_old_revision_returns_that_state(edited_entry):
     assert "relations" not in result
 
 
-def test_get_old_revision_without_data_shows_only_size(edited_entry):
+def test_get_old_revision_shows_its_own_data_and_size(edited_entry):
     result = get(1, revision=2)
     assert "data: 11 chars" in result
-    assert "second edit" not in result
+    assert result.endswith("--- data ---\nsecond edit")
 
 
 def test_get_current_revision_by_number_matches_default(edited_entry):
@@ -467,7 +459,7 @@ def test_restore_brings_back_content_exactly(edited_entry):
         "Restored revision 1 into: proj/a (id=1); data: 0 → 8 chars; "
         "undo: restore(id=1, revision=3)"
     )
-    current = get(1, include_data=True)
+    current = get(1)
     assert "revision: 4" in current
     assert "Old title" in current
     assert current.endswith("--- data ---\noriginal")
@@ -521,14 +513,14 @@ def test_delete_twice_keeps_the_first_date(deleted_entry):
 
 
 def test_get_deleted_entry_is_readable_and_marked(deleted_entry):
-    result = get(1, include_data=True)
+    result = get(1)
     assert result.startswith("[DELETED ")
     assert "restore with restore(id=1)" in result.split("\n")[0]
     assert "New title" in result
 
 
 def test_get_old_revision_of_deleted_entry(deleted_entry):
-    result = get(1, include_data=True, revision=1)
+    result = get(1, revision=1)
     assert result.startswith("[DELETED ")
     assert result.endswith("original")
 
@@ -621,7 +613,7 @@ def test_undelete_missing_entry(edited_entry):
 def test_restore_revision_of_deleted_entry_undeletes_and_rolls_back(deleted_entry):
     result = restore(1, revision=1)
     assert result.startswith("Undeleted and restored revision 1 into: proj/a (id=1)")
-    current = get(1, include_data=True)
+    current = get(1)
     assert "[DELETED" not in current
     assert current.endswith("--- data ---\noriginal")
 
