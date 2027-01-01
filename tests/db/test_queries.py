@@ -1,3 +1,7 @@
+import os
+import sqlite3
+from contextlib import closing
+
 import pytest
 
 import mcp_kb_sqlite.db as db_module
@@ -32,12 +36,35 @@ def test_create_entry_clash_raises_entry_clash():
     assert (exc.value.ns, exc.value.key, exc.value.id) == ("proj/a", "k1", 1)
 
 
+def test_create_entry_holds_write_lock_between_check_and_insert(monkeypatch):
+    check = queries._raise_if_taken
+
+    def check_then_rival_insert(conn, ns, key):
+        check(conn, ns, key)
+        with closing(sqlite3.connect(os.environ["DB_PATH"], timeout=0)) as rival:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                rival.execute(
+                    "INSERT INTO entries(ns, key, title) VALUES (?, ?, 'rival')", (ns, key)
+                )
+
+    monkeypatch.setattr(queries, "_raise_if_taken", check_then_rival_insert)
+    assert queries.create_entry("proj/a", "k1", "Title", None, None, None)["id"] == 1
+
+
 # ---------- update_entry ----------
 
 def test_update_entry_patches_only_given_fields():
     queries.create_entry("proj/a", "k1", "Title", "desc", ["x"], "payload")
     result = queries.update_entry(1, None, None, None, "new desc", None, None)
-    assert result == {"id": 1, "ns": "proj/a", "key": "k1", "changed": ["description"]}
+    assert result == {
+        "id": 1,
+        "ns": "proj/a",
+        "key": "k1",
+        "changed": ["description"],
+        "data_before": 7,
+        "data_after": 7,
+        "saved_revision": 1,
+    }
     row = queries.get_entry(1)
     assert row["description"] == "new desc"
     assert row["title"] == "Title"
@@ -128,6 +155,18 @@ def test_search_entries_matches_data_field():
     queries.create_entry("proj/a", "k1", "Title", "desc", None, "unique_payload_term")
     rows = queries.search_entries("unique_payload_term", None, 10, 0)
     assert [r["id"] for r in rows] == [1]
+
+
+@pytest.mark.parametrize("term, snippet", [
+    ("alpha", None),
+    ("beta", "**beta** description"),
+    ("gamma", '["**gamma**"]'),
+    ("delta", "**delta** payload"),
+])
+def test_search_entries_snippet_comes_from_matching_column(term, snippet):
+    queries.create_entry("proj", "k1", "alpha title", "beta description", ["gamma"], "delta payload")
+    rows = queries.search_entries(term, None, 10, 0)
+    assert rows[0]["snip"] == snippet
 
 
 @pytest.mark.parametrize("raw, quoted", [
@@ -295,7 +334,15 @@ def test_get_recent_relations_empty_for_unrelated_entry():
 def test_replace_entry_replaces_single_match():
     queries.create_entry("proj", "a", "A", None, None, "hello world")
     result = queries.replace_entry(1, "world", "there")
-    assert result == {"id": 1, "ns": "proj", "key": "a"}
+    assert result == {
+        "id": 1,
+        "ns": "proj",
+        "key": "a",
+        "matches": 1,
+        "data_before": 11,
+        "data_after": 11,
+        "saved_revision": 1,
+    }
     assert queries.get_entry(1)["data"] == "hello there"
 
 
@@ -329,21 +376,54 @@ def test_replace_entry_replace_all_replaces_every_occurrence():
     assert queries.get_entry(1)["data"] == "bar bar bar"
 
 
-# ---------- delete_entry ----------
+# ---------- delete_entry / purge_deleted ----------
 
-def test_delete_entry_returns_true_when_deleted():
-    queries.create_entry("proj", "a", "A", None, None, None)
-    assert queries.delete_entry(1) is True
-    assert queries.get_entry(1) is None
-
-
-def test_delete_entry_returns_false_when_missing():
-    assert queries.delete_entry(999) is False
+def _age_deletion(id: int, days: int) -> None:
+    with db_module.get_conn() as conn:
+        conn.execute(
+            "UPDATE entries SET deleted_at = datetime('now', ?) WHERE id = ?",
+            (f"-{days} days", id),
+        )
 
 
-def test_delete_entry_cascades_relations():
-    queries.create_entry("proj", "a", "A", None, None, None)
-    queries.create_entry("proj", "b", "B", None, None, None)
-    queries.add_relation(1, 2, "see_also")
+def test_delete_entry_only_marks_it():
+    queries.create_entry("proj", "a", "A", None, None, "payload")
     queries.delete_entry(1)
-    assert queries.get_relations(2) == []
+    row = queries.get_entry(1)
+    assert row["deleted_at"] is not None
+    assert row["data"] == "payload"
+    assert row["current_revision"] == 1
+
+
+def test_delete_entry_again_does_not_restart_the_clock():
+    queries.create_entry("proj", "a", "A", None, None, None)
+    queries.delete_entry(1)
+    _age_deletion(1, 10)
+    before = queries.get_entry(1)["deleted_at"]
+    assert queries.delete_entry(1)["deleted_at"] == before
+    assert queries.get_entry(1)["deleted_at"] == before
+
+
+def test_delete_entry_missing_raises():
+    with pytest.raises(queries.EntryNotFound):
+        queries.delete_entry(999)
+
+
+def test_purge_removes_only_expired_entries_with_their_history_and_relations():
+    for key in ("expired", "recent", "live"):
+        queries.create_entry("proj", key, key, None, None, None)
+    queries.update_entry(1, None, None, "edited", None, None, None)
+    queries.add_relation(1, 3, "see_also")
+    queries.delete_entry(1)
+    queries.delete_entry(2)
+    _age_deletion(1, queries.RETENTION_DAYS + 1)
+    _age_deletion(2, queries.RETENTION_DAYS - 1)
+
+    assert queries.purge_deleted() == 1
+
+    assert queries.get_entry(1) is None
+    assert queries.get_entry(2) is not None
+    assert queries.get_entry(3) is not None
+    assert queries.get_relations(3) == []
+    with db_module.get_conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM entry_revisions").fetchone()[0] == 0
