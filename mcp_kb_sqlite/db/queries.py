@@ -81,6 +81,7 @@ def create_entry(ns, key, title, description, tags, data) -> dict:
     if not ns or not key or not title:
         raise ValueError("create requires ns, key, and title (or pass id to update)")
     with get_conn() as conn:
+        _lock(conn)
         _raise_if_taken(conn, ns, key)
         cur = conn.execute(
             """

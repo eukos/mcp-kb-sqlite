@@ -14,7 +14,8 @@ def search(
     Query is raw FTS5 syntax (AND/OR/NOT, "phrases", prefix*, col:term); hyphenated/dotted
     words (read-only, 127.0.0.1) are auto-quoted. Invalid syntax returns "Search failed: ..." text.
     Deleted entries are marked [DELETED] and listed last."""
-    limit = min(limit, 100)
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
     try:
         rows = queries.search_entries(query, ns, limit, offset)
     except Exception as e:

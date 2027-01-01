@@ -1,3 +1,7 @@
+import os
+import sqlite3
+from contextlib import closing
+
 import pytest
 
 import mcp_kb_sqlite.db as db_module
@@ -30,6 +34,21 @@ def test_create_entry_clash_raises_entry_clash():
     with pytest.raises(queries.EntryClash) as exc:
         queries.create_entry("proj/a", "k1", "Other title", None, None, None)
     assert (exc.value.ns, exc.value.key, exc.value.id) == ("proj/a", "k1", 1)
+
+
+def test_create_entry_holds_write_lock_between_check_and_insert(monkeypatch):
+    check = queries._raise_if_taken
+
+    def check_then_rival_insert(conn, ns, key):
+        check(conn, ns, key)
+        with closing(sqlite3.connect(os.environ["DB_PATH"], timeout=0)) as rival:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                rival.execute(
+                    "INSERT INTO entries(ns, key, title) VALUES (?, ?, 'rival')", (ns, key)
+                )
+
+    monkeypatch.setattr(queries, "_raise_if_taken", check_then_rival_insert)
+    assert queries.create_entry("proj/a", "k1", "Title", None, None, None)["id"] == 1
 
 
 # ---------- update_entry ----------

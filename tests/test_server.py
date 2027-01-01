@@ -681,3 +681,17 @@ def test_relation_replies_say_when_nothing_happened(edited_entry):
     assert relate(2, 999, rel=None) == "Not found: id=999"
     relate(1, 2, rel=None)
     assert relate(1, 2, rel=None) == "No relations between id=1 and id=2, nothing removed"
+
+
+@pytest.mark.parametrize("tool", [list, lambda **kw: search("title", **kw)])
+def test_negative_limit_and_offset_do_not_return_everything(tool, tmp_path, monkeypatch):
+    monkeypatch.setattr(db_module, "_db_path", None)
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "kb.db"))
+    init_db()
+    for key in ("k1", "k2", "k3"):
+        queries.create_entry("proj/a", key, "title", None, None, None)
+
+    result = tool(limit=-1, offset=-5)
+
+    assert result.count("proj/a/") == 1
+    assert "(1-1 of 3 — next page: offset=1)" in result

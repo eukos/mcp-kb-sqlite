@@ -11,7 +11,8 @@ def list(
 ) -> str:
     """List entries (id, ns/key, title, updated_at). Optionally filter by ns prefix.
     Deleted entries are marked [DELETED] and listed last."""
-    limit = min(limit, 100)
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
     rows, total = queries.list_entries(ns, limit, offset)
 
     if not rows:
